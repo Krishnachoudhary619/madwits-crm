@@ -50,7 +50,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <MeContext.Provider value={me}>
       <header>
-        <img src="/new-madwits-logo.png" alt="MadWits" style={{ height: 36 }} />
+        <span className="logo-plate sm"><img src="/new-madwits-logo.png" alt="MadWits" /></span>
         <b>MadWits ERP</b>
         <span style={{ marginLeft: "auto" }}>
           {me.display_name} · {me.role.charAt(0) + me.role.slice(1).toLowerCase()}

@@ -8,7 +8,8 @@ import type { Doc } from "@/lib/docs";
 const CSS = `@page{size:A5 portrait;margin:0}html,body{margin:0;padding:0}body{font:8pt Arial,sans-serif;color:#202020;background:#eee}
 .sheet{box-sizing:border-box;width:147.5mm;height:209mm;padding:6mm 8mm 5mm;display:flex;flex-direction:column;background:#fff;margin:8px auto;box-shadow:0 0 4px #aaa;break-after:page;page-break-after:always}
 .sheet:last-child{break-after:auto;page-break-after:auto}
-.logo{height:18mm;width:38mm;object-fit:contain;object-position:left center}
+.logo-plate{display:inline-block;background:#111;border-radius:2mm;padding:1.5mm 2.5mm;line-height:0}
+.logo{height:16mm;width:auto;object-fit:contain;object-position:left center}
 .heading{display:flex;align-items:center;gap:4mm;margin:1mm -8mm 3mm;font-size:20pt;font-weight:400}
 .yellow{background:#ffc400;print-color-adjust:exact;-webkit-print-color-adjust:exact}.heading i{height:5mm;flex:1}.heading i:last-child{flex:0 0 15mm}
 .meta{display:grid;grid-template-columns:1fr 48mm;gap:3mm;line-height:1.25;margin-bottom:3mm;overflow-wrap:anywhere}.meta b{font-size:9pt}
@@ -19,7 +20,7 @@ tbody tr:nth-child(even){background:#f0f0f0;print-color-adjust:exact;-webkit-pri
 .totals div{display:flex;justify-content:space-between;padding:1mm 1.5mm}.total{font-size:9pt}
 .foot{margin-top:auto;padding-top:2mm}.sign{text-align:right;margin-bottom:1mm}.contact{border-top:.6mm solid #ffc400;padding-top:1mm;font-size:6.5pt;line-height:1.25}
 .pagecount{text-align:right;font-size:6pt;margin-top:1mm}
-.letter{padding:35mm 8mm 40mm;color:#000}.letter .logo,.letter .contact{display:none}.letter .heading{margin:0 0 2mm;font-size:17pt}
+.letter{padding:35mm 8mm 40mm;color:#000}.letter .logo-plate,.letter .contact{display:none}.letter .heading{margin:0 0 2mm;font-size:17pt}
 .letter .heading i{height:0;border-top:.25mm solid #000;background:none}.letter th{background:#fff;color:#000;border-bottom:.3mm solid #000}
 .letter tbody tr:nth-child(even){background:#fff}.letter td{border-bottom:.15mm solid #aaa}.letter .yellow.total{background:#fff;border:.3mm solid #000}
 .controls{position:sticky;top:0;background:#fff;padding:10px;z-index:3;font:14px Arial}.controls button{background:#ffca00;border:0;padding:8px 14px;border-radius:6px;font-weight:bold;cursor:pointer}
@@ -37,7 +38,7 @@ function Sheet({ doc, rows, start, settings, letter, last, page, pages }: {
   const terms = (q ? settings.QuoteTerms : settings.BillTerms || "").split(/\n|\|/).filter(Boolean);
   return (
     <article className={`sheet${letter ? " letter" : ""}`}>
-      <img className="logo" src="/new-madwits-logo.png" alt="" />
+      <div className="logo-plate"><img className="logo" src="/new-madwits-logo.png" alt="" /></div>
       <div className="heading"><i className="yellow" />{q ? "QUOTATION" : "INVOICE"}<i className="yellow" /></div>
       <div className="meta">
         <div><b>{q ? "Quotation to:" : "Invoice to:"}</b><br />{doc.customer_name}<br />{doc.customer_address}<br />{doc.customer_phone}</div>

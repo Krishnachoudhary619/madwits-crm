@@ -31,7 +31,10 @@ th{background:#222;color:#ffca00;white-space:nowrap}
 small{color:#666}
 h2{font-size:1.5em;font-weight:bold;margin:0 0 .6em}h3{font-size:1.17em;font-weight:bold;margin:0 0 .6em}
 hr{border:0;border-top:1px solid #ddd;margin:10px 0}p{margin:.5em 0}
-.logo{width:125px;max-height:75px;object-fit:contain}
+.logo-plate{display:inline-flex;align-items:center;justify-content:center;background:#111;border-radius:10px;padding:10px 14px;margin:0 0 12px;line-height:0}
+.logo-plate .logo,.logo-plate img{display:block;width:150px;max-height:72px;height:auto;object-fit:contain}
+.logo-plate.sm{padding:3px 8px;margin:0;border-radius:6px}
+.logo-plate.sm img{width:auto;height:34px;max-height:34px}
 main{max-width:1500px;margin:auto}
 .item{padding:10px;border:1px solid #ddd;border-radius:6px;margin:8px 0}
 .item label{display:inline-flex;align-items:center;gap:6px;margin:0}
