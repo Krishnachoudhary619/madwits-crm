@@ -1,7 +1,7 @@
 # Madweb CRM — Database Design
 
-**Version:** 1.0  
-**Status:** Proposed baseline; review before migrations
+**Version:** 2.0  
+**Status:** Sections 1–16 describe the shipped v1 schema. Section 17 defines the v2 additions approved in `docs/10-gsheet-erp-parity-plan.md` section 0.
 
 ## 1. Design principles
 
@@ -271,4 +271,107 @@ The following cannot be fully enforced by this schema and must be validated by t
 - Job-number generation without `MAX(job_number) + 1`. Phase 5 generates `MW-YYYYMMDD-XXXXXXXX`.
 - Concurrent stage updates (expected current stage or equivalent). A version column was not added because it is not in the approved schema. Phase 5 uses optional `expected_current_stage_id`.
 - Payment-method allow-list, overpayment/refund policy, and idempotency. Phase 6 allows `CASH`, `UPI` and `BANK_TRANSFER`, rejects overpayment with `409`, and does not implement refunds, voids or idempotency keys.
+
+---
+
+## 17. v2 schema — document layer and production rework
+
+Approved by decisions C1 to C8 in `docs/10-gsheet-erp-parity-plan.md` section 0. Everything here is additive except where marked retired. No applied migration is edited; each change ships as a new migration.
+
+### 17.1 Numbering
+
+`number_sequences` — `scope VARCHAR` (`BILL`, `QUOTATION`, `RECEIPT`, `ENQUIRY`), `prefix VARCHAR`, `next_value BIGINT`. Allocation happens inside the caller's transaction using `SELECT ... FOR UPDATE` on the scope row. Never `MAX(...) + 1` over the business table. Seeded from the shop's current counters so imported numbers continue rather than restart.
+
+### 17.2 Documents
+
+`documents`
+- `id UUID PK`, `number VARCHAR(40) NOT NULL UNIQUE`
+- `doc_type VARCHAR(16) NOT NULL CHECK (doc_type IN ('BILL','QUOTATION'))`
+- `status VARCHAR(16) NOT NULL CHECK (status IN ('ACTIVE','CANCELLED'))`
+- `customer_id UUID NOT NULL REFERENCES customers(id)`
+- `customer_address TEXT NULL` — captured at issue time, not a live join
+- `doc_date DATE NOT NULL`, `delivery_date DATE NULL`
+- `total NUMERIC(12,2) NOT NULL DEFAULT 0`
+- `created_by_user_id UUID NOT NULL REFERENCES users(id)`
+- `attributed_user_id UUID NOT NULL REFERENCES users(id)`
+- `created_at`, `updated_at TIMESTAMPTZ NOT NULL`
+
+`document_items`
+- `id UUID PK`, `document_id UUID NOT NULL REFERENCES documents(id)`, `position INTEGER NOT NULL`
+- `description VARCHAR(300) NOT NULL`, `product_id UUID NULL REFERENCES products(id)`
+- `size_text VARCHAR(120) NULL`, `width NUMERIC(10,3) NULL`, `height NUMERIC(10,3) NULL`
+- `unit VARCHAR(8) NOT NULL CHECK (unit IN ('mm','cm','inch','ft'))`
+- `rate_type VARCHAR(8) NOT NULL CHECK (rate_type IN ('PIECE','SQ_FT','SQ_IN','JOB'))`
+- `quantity NUMERIC(12,3) NOT NULL CHECK (quantity > 0)`
+- `rate NUMERIC(12,4) NOT NULL CHECK (rate >= 0)`
+- `discount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (discount >= 0)`
+- `design_charge NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (design_charge >= 0)`
+- `material VARCHAR(200) NULL`, `finish VARCHAR(200) NULL`
+- `target_department_id UUID NULL REFERENCES departments(id)`
+- `amount NUMERIC(12,2) NOT NULL CHECK (amount >= 0)`
+- `UNIQUE (document_id, position)`
+
+`amount` is persisted but always written by the service from `max(0, quantity × rate × area − discount)`. Never accept a client-supplied amount. `rate` keeps four decimal places because real data contains rates such as `13.87` and `2.33`.
+
+Design charge is a column on the line. It is **not** injected as an extra line item, which is error 3.9 in `docs/10`. The document total is the sum of `amount + design_charge` across lines.
+
+**Tax.** No tax columns are created (decision C8). The line and document tables are shaped so `tax_rate` and `tax_amount` can be added later without moving data, but no tax logic exists.
+
+### 17.3 Revisions and cancellations
+
+`document_revisions` — `id`, `document_id`, `reason TEXT NOT NULL`, `before_state JSONB NOT NULL`, `after_state JSONB NOT NULL`, `old_total NUMERIC(12,2)`, `new_total NUMERIC(12,2)`, `created_by_user_id`, `created_at`.
+
+`document_cancellations` — `id`, `document_id UNIQUE`, `reason TEXT NOT NULL`, `adjustment_type VARCHAR(40) NOT NULL`, `reversed_amount NUMERIC(12,2) NOT NULL`, `created_by_user_id`, `created_at`.
+
+### 17.4 Production
+
+`departments` — `id`, `name VARCHAR(80)`, `kind VARCHAR(24) CHECK (kind IN ('DESIGN','IN_HOUSE','OUTSOURCE','DIRECT_DELIVERY'))`, `sequence INTEGER`, `is_active BOOLEAN`. Seeded with Designing, Digital Printing, Flex & Vinyl, Outsource, Direct Delivery. `kind` drives which status path applies, so a new department does not need code changes.
+
+`vendors` — `id`, `name VARCHAR(160)`, `phone VARCHAR(40) NULL`, `is_active BOOLEAN`. One vendor list, replacing his three.
+
+`user_departments` — `user_id`, `department_id NULL` where null means all departments.
+
+`jobs` is reshaped: add `document_id`, `document_item_id UNIQUE`, `department_id`, `production_status VARCHAR(24)`, `assigned_user_id NULL`, `vendor_id NULL`, `vendor_due_date DATE NULL`, `file_location TEXT NULL`, `final_design_charge NUMERIC(12,2)`, `customer_informed_at TIMESTAMPTZ NULL`. `current_stage_id`, `category_id`, `quoted_amount` and `final_amount` are retired after migration.
+
+`production_status` values: `DESIGN_PENDING`, `DESIGNING`, `APPROVAL_PENDING`, `APPROVED`, `QUEUED`, `PRINTING`, `FINISHING`, `FILE_SENT`, `IN_PRODUCTION`, `DISPATCHED`, `RECEIVED`, `READY`, `DELIVERED`. Allowed transitions live in the service layer and are tested, per `docs/01` section 8.1.
+
+`workflow_stages` is **retired**. Its rows are migrated into the status machine; the table is not dropped until the migration is verified against production data.
+
+`job_status_history` gains `from_status`, `to_status`, `from_department_id`, `to_department_id`, `operator_user_id` and `detail JSONB`. The existing `updated_by_user_id` becomes the attributed person. Both are `NOT NULL` going forward; backfill sets the operator equal to the attributed person for historical rows.
+
+### 17.5 Payments
+
+`payments` gains `document_id` and keeps positive-only amounts. Refunds move out of the payments table into:
+
+`payment_adjustments` — `id`, `payment_id NULL REFERENCES payments(id)`, `document_id NOT NULL`, `amount NUMERIC(12,2) NOT NULL CHECK (amount > 0)`, `kind VARCHAR(40) NOT NULL` (`REFUND`, `DUPLICATE_ENTRY`), `reason TEXT`, `cancellation_id NULL`, `created_by_user_id`, `created_at`.
+
+This is the fix for error 3.4. Gross collections sum `payments`; net collections subtract `payment_adjustments`. The payment-mode report never shows an adjustment reason as a payment mode again.
+
+### 17.6 Masters, enquiries and the rest
+
+- `products` — `id`, `name UNIQUE`, `default_rate NUMERIC(12,4)`, `default_rate_type`, `is_active`.
+- `enquiries` — customer fields, `product_id NULL`, specification, quantity, committed rate, `status VARCHAR(24)`, follow-up date, note, `converted_document_id NULL`, operator and attributed user.
+- `customer_special_rates` — `customer_id`, spec key columns, `rate`, `updated_at`. Applied automatically on the billing form, not looked up by hand.
+- `customer_credit_limits` — `customer_id UNIQUE`, `limit_amount`. Checked on save; warn or block per configuration.
+- `discount_approvals` — request payload, requester, `status`, decider, decided_at. The document save path must consult this; an unenforced approval table is error 3.10.
+- `expenses`, `purchases`, `purchase_rates` — as in his sheet, with `supplier` replaced by `vendor_id`.
+- `traders`, `trader_rates`, `trader_work` — trader ledger with `status` in `UNBILLED`, `RATE_PENDING`, `BILLED`.
+- `activity_log` — `id`, `created_at`, `user_id`, `role`, `action VARCHAR(64)`, `reference VARCHAR(80)`, `detail JSONB`. Append-only.
+- `settings` — key/value, editable in the application. Replaces "go and edit the Google Sheet".
+
+### 17.7 Indexes and constraints
+
+Add indexes on `documents(customer_id)`, `documents(doc_date)`, `documents(status, doc_type)`, `document_items(document_id, position)`, `jobs(production_status)`, `jobs(department_id)`, `jobs(assigned_user_id)`, `jobs(document_id)`, `payments(document_id, paid_at)`, `activity_log(created_at)`, `enquiries(status, follow_up_date)`.
+
+All money stays `NUMERIC`. All phone columns stay text. Business dates are `DATE`; event timestamps are `TIMESTAMPTZ`, with day boundaries resolved in `Asia/Kolkata` in one shared helper. These three rules exist because his version broke all three (errors 3.3 and 3.7).
+
+### 17.8 Migration sequence
+
+1. Masters and numbering: `departments`, `vendors`, `products`, `settings`, `number_sequences`.
+2. Document layer: `documents`, `document_items`, `document_revisions`, `document_cancellations`.
+3. Production: reshape `jobs`, extend `job_status_history`, add `user_departments`.
+4. Payments: add `document_id`, add `payment_adjustments`.
+5. Roles: extend `users`, add `permissions` storage.
+6. Remaining modules from 17.6.
+7. Retire `workflow_stages` and the obsolete `jobs` columns, only after the import in Phase K reconciles.
 

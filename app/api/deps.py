@@ -2,7 +2,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.core.security import parse_access_token
+from app.core.security import parse_access_claims
 from app.db.session import get_db
 from app.models import User, UserRole
 from app.services.user_service import get_user_by_id
@@ -21,7 +21,7 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     try:
-        user_id = parse_access_token(credentials.credentials)
+        user_id, session_version = parse_access_claims(credentials.credentials)
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -29,17 +29,22 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         ) from None
     user = get_user_by_id(db, user_id)
-    if user is None or not user.is_active:
+    if (
+        user is None
+        or not user.is_active
+        or user.deleted_at is not None
+        or user.session_version != session_version
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated.",
+            detail="Session expired. Please sign in again.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
-    if current_user.role != UserRole.ADMIN.value:
+    if current_user.role not in (UserRole.ADMIN.value, UserRole.OWNER.value):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin privileges are required.",

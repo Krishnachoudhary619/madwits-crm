@@ -16,6 +16,7 @@ from app.models.payment import Payment
 from app.models.print_category import PrintCategory
 from app.models.user import User
 from app.models.workflow_stage import WorkflowStage
+from app.models import erp  # noqa: F401  (registers v2 tables on Base.metadata)
 
 __all__ = [
     "Customer",

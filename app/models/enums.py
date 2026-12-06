@@ -4,6 +4,11 @@ from enum import StrEnum
 class UserRole(StrEnum):
     ADMIN = "ADMIN"
     STAFF = "STAFF"
+    OWNER = "OWNER"
+    ACCOUNTANT = "ACCOUNTANT"
+    DESIGNER = "DESIGNER"
+    PRODUCTION = "PRODUCTION"
+    OFFICE = "OFFICE"
 
 
 class LeadStatus(StrEnum):

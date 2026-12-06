@@ -1,7 +1,7 @@
 # Madweb CRM — API Contract
 
-**Version:** 1.0  
-**Status:** Proposed contract; finalize during implementation planning
+**Version:** 2.0  
+**Status:** Sections 1–9 describe the shipped v1 surface. Section 10 defines the v2 surface approved in `docs/10-gsheet-erp-parity-plan.md` section 0.
 
 ## 1. General conventions
 
@@ -197,3 +197,86 @@ Do not leak whether protected resources exist when that would violate the securi
 ## 9. API contract approval
 
 Before implementing each module, verify its endpoints and schemas against this document and the database design. If an endpoint needs a business rule not specified in the requirements, ask before guessing. Update this contract when approved changes are made.
+
+---
+
+## 10. v2 surface
+
+### 10.1 Rules that apply to every v2 endpoint
+
+- **Every response is scoped to the caller's permissions.** The v1 habit of returning a full collection and letting the client filter is prohibited; it is error 3.2 in `docs/10`.
+- **Everything that lists is paginated.** Default 50 per page, maximum 200. No endpoint returns an unbounded collection.
+- Money is a decimal string in JSON, never a float. Phones are strings. Business dates are `YYYY-MM-DD`; timestamps are RFC 3339 with an offset.
+- Permissions are checked per endpoint against the database, not against a token claim.
+- Any request that writes also writes an `activity_log` row.
+- Computed values — line amount, document total, balance, payment status — are server-derived. A client-supplied value is ignored, not trusted.
+
+### 10.2 Documents
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| `GET` | `/documents` — filter by type, status, customer, date range, free text; paginated | `Sales Register` |
+| `POST` | `/documents` — create a bill or quotation with its lines; allocates the number and, for a bill, creates one job per line in the same transaction | `New Bill` / `Quotation` |
+| `GET` | `/documents/{id}` | `Sales Register` |
+| `POST` | `/documents/{id}/revisions` — the only way to change an issued bill; requires a reason | `Edit Bill` |
+| `POST` | `/documents/{id}/cancel` — reason and adjustment type | `OWNER` only |
+| `POST` | `/documents/{id}/repeat` — seed a new document from an existing one | `New Bill` |
+| `GET` | `/documents/{id}/pdf` — `variant=letterhead\|colour` | same as read |
+| `GET` | `/documents/{id}/share-text` — the WhatsApp message body; the client opens `wa.me` itself | same as read |
+
+`POST /documents` rejects a line whose dimensions and rate type disagree — a line with width and height on an area product must use `SQ_FT` or `SQ_IN`. That is error 3.12.
+
+### 10.3 Production
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| `GET` | `/jobs` — filter by status, department, assigned user, due date, informed flag; paginated | `Pending Work` |
+| `POST` | `/jobs/{id}/status` — target status, optional file location, notes, attributed user | `Update Jobs` |
+| `POST` | `/jobs/{id}/route` — department, vendor, vendor due date | `Update Jobs` |
+| `POST` | `/jobs/{id}/design-ready` — final design charge, file location, destination department, vendor, vendor due | `Update Jobs` |
+| `POST` | `/jobs/{id}/direct-ready` — requires explicit `confirmed: true` | `Update Jobs` |
+| `POST` | `/jobs/{id}/assign` | `Assign Jobs` |
+| `POST` | `/jobs/{id}/informed` | `Pending Work` |
+| `GET` | `/jobs/{id}/history` | `Pending Work` |
+
+Every write here takes an optional `attributed_user_id` and always records the operator separately.
+
+### 10.4 Payments
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| `GET` | `/payments` — paginated, filterable by date and mode | `Payments` |
+| `POST` | `/payments` — positive amounts only | `Payments` |
+| `GET` | `/payments/{id}/receipt-pdf` | `Payments` |
+| `POST` | `/payment-adjustments` — refund or duplicate-entry reversal, linked to a payment and a cancellation | `OWNER` only |
+| `GET` | `/documents/{id}/ledger` — receipts, adjustments, balance, derived payment status | `Payments` |
+
+A negative payment amount is rejected. Refunds go through `/payment-adjustments`.
+
+### 10.5 Enquiries
+
+`GET /enquiries` (paginated, filter by status and follow-up date), `POST /enquiries`, `POST /enquiries/{id}/status`, `POST /enquiries/{id}/convert` returning the created document.
+
+### 10.6 Pricing intelligence
+
+`POST /pricing/history` — body is a line specification; returns up to 50 previous prices, each flagged `exact` or `reference`, sorted exact first then most recent. Only an `exact` match may be applied without retyping, which is the rule his build already enforces in the client and we enforce in the contract.
+
+`GET /pricing/special-rates?customer_id=` and `POST /pricing/special-rates`.
+
+### 10.7 Masters and settings
+
+`departments`, `vendors`, `products`, `traders`, `trader-rates`, `settings` — standard list, create, update and deactivate. All owner-only except product quick-add, which requires `New Bill`. Masters are editable in the application; no endpoint tells the user to go and edit a spreadsheet.
+
+### 10.8 Users and permissions
+
+`GET /users` (owner), `POST /users` (owner), `PATCH /users/{id}` (owner), `POST /users/{id}/reset-password` (owner), `POST /users/{id}/force-logout` (owner), `DELETE /users/{id}` with a job-reassignment target (owner), `POST /me/change-password` (any authenticated user), `GET /users/attribution-options` (any authenticated user, returns id and display name only).
+
+### 10.9 Dashboard and reports
+
+`GET /dashboard/summary` — the six tiles, the department donut, the 7-day series, the 12-month series, the call-pending and in-progress lists. One request, all figures server-computed with `Asia/Kolkata` day boundaries.
+
+`GET /reports/monthly`, `/reports/collections-by-mode` (gross and net shown separately), `/reports/outstanding-ageing`, `/reports/top-customers`, `/reports/inactive-customers`, `/reports/cancellations`, `/reports/staff-activity`.
+
+### 10.10 Expenses, purchases, traders, costing
+
+`expenses`, `purchases`, `purchase-rates`, `trader-work` with standard list and create. `POST /costing/estimate` and `POST /costing/sheet-layout` are stateless calculators.

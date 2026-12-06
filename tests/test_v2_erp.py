@@ -1,0 +1,175 @@
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+
+from app.services.erp.pricing import line_amount
+from tests.auth_support import login_header, seed_user
+
+V2 = "/api/v2"
+
+
+@pytest.fixture
+def owner(api_client: TestClient, schema_engine: Engine) -> dict[str, str]:
+    user, pw = seed_user(schema_engine, role="OWNER")
+    return login_header(api_client, user.username, pw)
+
+
+def _role(api_client, schema_engine, role):
+    user, pw = seed_user(schema_engine, role=role)
+    return user, login_header(api_client, user.username, pw)
+
+
+def _depts(api_client, h):
+    return {d["name"]: d["id"] for d in api_client.get(f"{V2}/departments", headers=h).json()}
+
+
+def _bill(api_client, h, items, **extra):
+    body = {"doc_type": "BILL", "customer_name": "Mahesh Choudhary", "phone": "98208 09898",
+            "items": items, **extra}
+    r = api_client.post(f"{V2}/documents", json=body, headers=h)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+MAD013 = [
+    {"description": "Flex Printing", "quantity": 1, "rate": 15, "width": 10, "height": 3,
+     "unit": "ft", "rate_type": "SQ_FT", "needs_design": False},
+    {"description": "visiting card", "quantity": 1000, "rate": 2},
+    {"description": "Brochure", "quantity": 1000, "rate": 12},
+    {"description": "Sticker Printing", "quantity": 100, "rate": 25},
+]
+
+
+def test_line_amount_rules():
+    assert line_amount(quantity=1, rate=15, width=10, height=3, unit="ft", rate_type="SQ_FT") == Decimal("450.00")
+    assert line_amount(quantity=2, rate=1, width=12, height=12, unit="inch", rate_type="SQ_IN") == Decimal("288.00")
+    assert line_amount(quantity=1, rate=10, discount=50) == Decimal("0.00")
+
+
+def test_mad013_flow_matches_sheet(api_client, owner):
+    depts = _depts(api_client, owner)
+    MAD013[2]["target_department_id"] = depts["Outsource"]
+    bill = _bill(api_client, owner, MAD013, advance=1000, advance_mode="UPI")
+    assert bill["total"] == "16950.00"
+    assert bill["received"] == "1000.00"
+    assert bill["number"].startswith("MAD")
+    jobs = api_client.get(f"{V2}/jobs", params={"q": bill["number"]}, headers=owner).json()["items"]
+    assert len(jobs) == 4
+    by_desc = {j["description"]: j for j in jobs}
+    assert by_desc["Flex Printing"]["status"] == "QUEUED"
+    assert by_desc["Flex Printing"]["department"] == "Flex & Vinyl"
+    for desc, charge in (("visiting card", 300), ("Brochure", 1200), ("Sticker Printing", 300)):
+        job = by_desc[desc]
+        assert job["status"] == "DESIGN_PENDING"
+        r = api_client.post(f"{V2}/jobs/{job['id']}/design-ready",
+                            json={"final_design_charge": charge, "file_location": "C:/files"},
+                            headers=owner)
+        assert r.status_code == 200, r.text
+    assert by_desc["Brochure"]["target_department_id"] == depts["Outsource"]
+    doc = api_client.get(f"{V2}/documents/{bill['id']}", headers=owner).json()
+    assert doc["total"] == "18750.00"
+    assert doc["balance"] == "17750.00"
+    flex = by_desc["Flex Printing"]
+    for status in ("PRINTING", "FINISHING", "READY", "DELIVERED"):
+        r = api_client.post(f"{V2}/jobs/{flex['id']}/status", json={"to_status": status}, headers=owner)
+        assert r.status_code == 200, r.text
+    bad = api_client.post(f"{V2}/jobs/{flex['id']}/status", json={"to_status": "PRINTING"}, headers=owner)
+    assert bad.status_code == 409
+
+
+def test_area_rule_and_overpayment(api_client, owner):
+    r = api_client.post(f"{V2}/documents", headers=owner, json={
+        "doc_type": "BILL", "customer_name": "A", "phone": "9000000001",
+        "items": [{"description": "Banner", "rate": 10, "rate_type": "SQ_FT"}]})
+    assert r.status_code == 422
+    bill = _bill(api_client, owner, [{"description": "Card", "quantity": 1, "rate": 100}])
+    r = api_client.post(f"{V2}/payments", headers=owner,
+                        json={"document_id": bill["id"], "amount": 150, "mode": "CASH"})
+    assert r.status_code == 409
+    r = api_client.post(f"{V2}/payments", headers=owner,
+                        json={"document_id": bill["id"], "amount": -5, "mode": "CASH"})
+    assert r.status_code == 422
+
+
+def test_cancel_refund_gross_net(api_client, owner):
+    bill = _bill(api_client, owner, [{"description": "Poster", "quantity": 1, "rate": 500}],
+                 advance=200, advance_mode="CASH")
+    r = api_client.post(f"{V2}/documents/{bill['id']}/cancel", headers=owner,
+                        json={"reason": "customer cancelled", "adjustment_type": "UNPAID_CANCELLATION"})
+    assert r.status_code == 422
+    r = api_client.post(f"{V2}/documents/{bill['id']}/cancel", headers=owner,
+                        json={"reason": "customer cancelled", "adjustment_type": "REFUND_COMPLETED"})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "CANCELLED"
+    report = api_client.get(f"{V2}/reports/collections-by-mode", headers=owner).json()
+    assert Decimal(report["gross"]) - Decimal(report["refunds"]) == Decimal(report["net"])
+    assert Decimal(report["refunds"]) >= 200
+
+
+def test_revision_requires_reason_and_keeps_history(api_client, owner):
+    bill = _bill(api_client, owner, [{"description": "Card", "quantity": 1, "rate": 100}])
+    item = bill["items"][0]
+    r = api_client.post(f"{V2}/documents/{bill['id']}/revisions", headers=owner,
+                        json={"reason": "", "items": [item]})
+    assert r.status_code == 422
+    r = api_client.post(f"{V2}/documents/{bill['id']}/revisions", headers=owner, json={
+        "reason": "rate fix", "items": [{**item, "rate": 120},
+                                        {"description": "Lamination", "quantity": 1, "rate": 30}]})
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] == "150.00"
+    doc = api_client.get(f"{V2}/documents/{bill['id']}", headers=owner).json()
+    assert len(doc["revisions"]) == 1 and len(doc["jobs"]) == 2
+
+
+def test_role_restrictions(api_client, schema_engine, owner):
+    _, office = _role(api_client, schema_engine, "OFFICE")
+    designer_user, designer = _role(api_client, schema_engine, "DESIGNER")
+    assert api_client.post(f"{V2}/documents", headers=office, json={
+        "doc_type": "BILL", "customer_name": "B", "phone": "9000000002",
+        "items": [{"description": "x", "rate": 1}]}).status_code == 403
+    assert api_client.get(f"{V2}/users", headers=office).status_code == 403
+    bill = _bill(api_client, owner, [{"description": "Flyer", "quantity": 1, "rate": 100},
+                                     {"description": "Flex", "quantity": 1, "rate": 100,
+                                      "needs_design": False}])
+    jobs = api_client.get(f"{V2}/jobs", params={"q": bill["number"]}, headers=owner).json()["items"]
+    design_job = next(j for j in jobs if j["status"] == "DESIGN_PENDING")
+    queued = next(j for j in jobs if j["status"] == "QUEUED")
+    r = api_client.post(f"{V2}/jobs/{design_job['id']}/status", headers=designer,
+                        json={"to_status": "DESIGNING", "attributed_user_id": str(designer_user.id)})
+    assert r.status_code == 200, r.text
+    assert api_client.post(f"{V2}/jobs/{queued['id']}/status", headers=designer,
+                           json={"to_status": "PRINTING"}).status_code == 403
+    assert api_client.post(f"{V2}/jobs/{queued['id']}/status", headers=office,
+                           json={"to_status": "PRINTING"}).status_code == 403
+    stale = api_client.post(f"{V2}/jobs/{design_job['id']}/status", headers=owner,
+                            json={"to_status": "APPROVAL_PENDING", "expected_status": "DESIGN_PENDING"})
+    assert stale.status_code == 409
+    history = api_client.get(f"{V2}/jobs/{design_job['id']}/history", headers=owner).json()
+    assert history[-1]["attributed"] == designer_user.display_name
+
+
+def test_force_logout_invalidates_token(api_client, schema_engine, owner):
+    user, h = _role(api_client, schema_engine, "OFFICE")
+    assert api_client.get(f"{V2}/me", headers=h).status_code == 200
+    assert api_client.post(f"{V2}/users/{user.id}/force-logout", headers=owner).status_code == 200
+    assert api_client.get(f"{V2}/me", headers=h).status_code == 401
+
+
+def test_numbering_is_sequential(api_client, owner, schema_engine):
+    a = _bill(api_client, owner, [{"description": "a", "rate": 1}])
+    b = _bill(api_client, owner, [{"description": "b", "rate": 1}])
+    assert int(b["number"][3:]) == int(a["number"][3:]) + 1
+    with schema_engine.connect() as c:
+        assert c.execute(text("select count(*) from activity_log where action='saveDocument'")).scalar() >= 2
+
+
+def test_dashboard_summary(api_client, owner):
+    r = api_client.get(f"{V2}/dashboard/summary", headers=owner)
+    assert r.status_code == 200
+    data = r.json()
+    assert set(data["tiles"]) == {"today_sales", "today_collection", "monthly_sales", "outstanding",
+                                  "total_customers", "today_bills"}
+    assert len(data["week"]) == 7 and len(data["months"]) == 12

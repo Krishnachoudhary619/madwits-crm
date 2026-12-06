@@ -11,6 +11,8 @@
 - `docs/07-backend-acceptance-report.md` is the final verification report template.
 - `docs/08-production-deployment.md` is the production deploy and backup runbook.
 - `docs/09-render-demo.md` is the temporary Render demo checklist.
+- `docs/10-gsheet-erp-parity-plan.md` analyses the shop's own Google Sheets ERP and holds the decisions of record for the v2 build. Where it conflicts with an older document, section 0 of this file wins.
+- `docs/11-ui-design-spec.md` is the approved visual target. Match it rather than inventing styling.
 
 ## Change control
 1. Do not invent features or expand scope without approval.

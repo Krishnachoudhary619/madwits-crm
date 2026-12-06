@@ -61,6 +61,16 @@ def register_exception_handlers(app: FastAPI) -> None:
             ),
         )
 
+    from app.services.erp.common import ErpError
+
+    @app.exception_handler(ErpError)
+    async def erp_exception_handler(_request: Request, exc: ErpError) -> JSONResponse:
+        codes = {403: "FORBIDDEN", 404: "NOT_FOUND", 409: "CONFLICT", 422: "VALIDATION_ERROR"}
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=error_payload(codes.get(exc.status_code, "BAD_REQUEST"), exc.message),
+        )
+
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(
         _request: Request, exc: Exception

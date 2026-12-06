@@ -18,3 +18,6 @@ build/
 *.log
 .DS_Store
 docker-compose.override.yml
+
+# Customer's live Google Sheets ERP export: real customer, bill and payment data.
+reference/gsheet/

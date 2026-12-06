@@ -1,8 +1,10 @@
 # Madweb CRM — Business Requirements
 
-**Version:** 1.0  
+**Version:** 2.0  
 **Status:** Baseline for implementation  
-**Business model:** One retail printing shop using one shared CRM system
+**Business model:** One retail printing shop using one shared system
+
+> **v2.0 change note.** The shop built and ran its own Google Sheets ERP for a month. Sections 3, 6, 7, 8 and 13 below are rewritten to match it. The analysis, the eight approved decisions and the phase plan live in `docs/10-gsheet-erp-parity-plan.md`; the visual specification lives in `docs/11-ui-design-spec.md`. Where this document and `docs/10` disagree, `docs/10` section 0 is the decision of record.
 
 ## 1. Purpose and problem
 
@@ -28,20 +30,27 @@ The system must let the shop:
 
 ## 3. Users and permissions
 
-There are two roles: `ADMIN` and `STAFF`.
+There are five roles: `OWNER`, `ACCOUNTANT`, `DESIGNER`, `PRODUCTION`, `OFFICE`.
 
-- Admin can use all operational CRM features and create staff accounts.
-- Staff can use the same operational CRM features, but cannot create staff accounts.
-- No other role differences are required in the initial release.
+- `OWNER` has every permission implicitly and is the only role that can manage staff logins, cancel a bill, see the profit report, and edit masters and settings.
+- The other four roles carry an explicit permission set. Role presets fill it; the owner may then grant or revoke any individual permission.
+- The permission list is: Dashboard, New Bill, Quotation, Customer Search, Sales Register, Edit Bill, Pending Work, Update Jobs, Assign Jobs, Payments, Expenses, Purchases, Reports, Cancellation Report.
+- A `PRODUCTION` user is mapped to a department, which filters their production worklist.
+- Permissions are enforced on the server for every endpoint. Hiding a control in the browser is not enforcement.
 - The application is for one shop; multi-tenant shop support is out of scope.
 
-### Attribution dropdown
+### Attribution
 
-When a production stage is updated, the UI must provide a dropdown listing the shop owner/Admin and all active staff members. The operator intentionally chooses the person to attribute the update to.
+Every attributable action records **two** identities:
 
-The selected person is stored in the job status history. The selected attribution person does not have to be the authenticated operator. The selected person must not be used to grant permissions or to impersonate an account.
+1. **Operator** — the authenticated user who performed the action. Always the session identity. Never client-supplied.
+2. **Attributed person** — who the shop considers responsible for the work. Defaults to the operator and may be changed through a dropdown of active users.
 
-The initial release must not require each employee to personally authenticate solely to use the attribution dropdown. The authentication/session approach and how Admin-only staff creation is protected must be specified in the technical architecture. Do not silently weaken Admin-only staff creation.
+The attributed person is stored in the job status history alongside the operator. The attributed person must not be used to grant permissions, establish a session or impersonate an account. Validate that they exist and are active at the time of the update.
+
+Jobs additionally carry an **assigned user**, which is who the work is allotted to. Assignment is a separate concept from both of the above.
+
+The release must not require every employee to have a personal login solely to make attribution work, and must not silently weaken owner-only staff creation.
 
 ## 4. Customer management
 
@@ -70,25 +79,50 @@ Categories are database records, not hardcoded application branches. Examples:
 
 Categories can be created and deactivated. Historical jobs must retain their category reference. Category/workflow administration permissions must be consistent with the approved authorization document; do not invent Admin-only restrictions.
 
-## 6. Jobs: inquiry through order
+## 6. Enquiries, documents and jobs
 
-One job record represents an inquiry and, if accepted, its resulting order. Do not duplicate the record when the inquiry becomes an order.
+The system has three record types, in this order.
 
-A job supports:
-- UUID and human-readable job number.
-- Customer and printing category references.
-- Short title and detailed requirement description.
-- Quantity.
-- Category-specific specifications, using JSONB where appropriate.
-- Inquiry lifecycle status.
-- Current production stage when applicable.
-- Quoted amount and final agreed amount.
-- Optional advance requirement.
-- Due date and next follow-up date/time.
-- Internal notes.
-- Created and updated timestamps.
+### 6.1 Enquiry
 
-Common fields should remain typed database columns. Use JSONB only for varying product-specific details such as dimensions, paper/material, finish, colors, printing sides, eyelets or mounting requirements.
+A pre-document lead: customer, phone, product, specification, quantity, committed rate, follow-up date, note and the staff member who took it. Statuses: `NEW_ENQUIRY`, `FOLLOW_UP_PENDING`, `CUSTOMER_REVISITED`, `ORDER_CONFIRMED`, `ORDER_LOST`, `ON_HOLD`, `NO_RESPONSE`. An enquiry converts into a document without re-keying. Enquiries that never convert are retained for reporting.
+
+### 6.2 Document — the central record
+
+A document is either a **quotation** or a **bill**, and carries many line items. It supports:
+- UUID and a human-readable number allocated inside the saving transaction, never by `MAX(...) + 1`.
+- Document type and status (`ACTIVE`, `CANCELLED`).
+- Customer reference, with the customer's address captured on the document.
+- Document date and delivery date.
+- Derived total, derived amount received and derived balance.
+- Created and updated timestamps, operator and attributed person.
+
+A line item supports:
+- Description and an optional product reference.
+- Size text, width, height and unit (`mm`, `cm`, `inch`, `ft`).
+- Rate type (`PIECE`, `SQ_FT`, `SQ_IN`, `JOB`).
+- Quantity, unit rate and a rupee discount.
+- Material and finish text.
+- A design charge.
+- A target department.
+- A derived line amount.
+
+Line amount is `max(0, quantity × rate × area − discount)`, where `area` is 1 for `PIECE` and `JOB`, and is `width × height` converted through inches for `SQ_FT` and `SQ_IN`. Money is decimal, never floating point.
+
+An issued bill is immutable. A correction creates a revision record holding the reason, the before and after state, and both totals. A cancellation records the reason and the payment adjustment type.
+
+### 6.3 Job — one per document line
+
+Confirming a bill creates one production job per line item, in the same transaction. A job is never created separately from its line, so no import or reconciliation step is needed. A job supports:
+- UUID and a human-readable job number derived from the bill number and line position.
+- References to its document, document line and customer.
+- Current department and current production status.
+- Assigned user, artwork or design file location, vendor and vendor due date.
+- Final design charge, which flows back onto the bill as a derived amount rather than as an injected extra line.
+- A customer-informed flag.
+- Due date, notes, timestamps.
+
+Common fields are typed database columns. JSONB is used only for product-specific detail that genuinely varies.
 
 ## 7. Inquiry lifecycle
 
@@ -107,27 +141,33 @@ When confirmed, the existing job becomes an order and is assigned the configured
 
 A completed order can generate a bill PDF (shop name, customer, stationery/category, amount, paid and balance) for WhatsApp share. This uses the device share sheet or WhatsApp text; it is not a WhatsApp Business API integration.
 
-## 8. Dynamic production workflows
+## 8. Production workflow
 
-Each printing category has its own configurable ordered workflow. Examples only:
+Production has two independent axes.
 
-Visiting Cards: Designing → Printing → Completed  
-Banners: Designing → Printing → Finishing → Ready for Delivery → Completed
+### 8.1 Status — a fixed machine
 
-These are examples, not hardcoded workflow requirements.
+```
+DESIGN_PENDING → DESIGNING → APPROVAL_PENDING → APPROVED → QUEUED
+QUEUED → PRINTING → FINISHING → READY            (in-house)
+QUEUED → FILE_SENT → IN_PRODUCTION → DISPATCHED → RECEIVED → READY   (outsourced)
+QUEUED → READY                                    (direct delivery)
+READY → DELIVERED
+```
 
-A workflow stage includes:
-- UUID.
-- Category reference.
-- Name.
-- Sequence/order.
-- Initial-stage indicator.
-- Final-stage indicator.
-- Active/inactive status.
+Allowed transitions are explicit and enforced server-side. Two deliberate exceptions exist:
+- **Direct Ready** jumps to `READY` from any intermediate status, behind an explicit confirmation that the physical work is complete.
+- **Design Ready** records the final design charge, the design file location and the destination department in one action, and moves the job out of designing.
 
-The system must allow authorized operational users to configure stages through the application unless the authorization document explicitly limits an action. Each active workflow must have exactly one initial and one final stage. Stage changes must validate category membership and allowed transitions. Referenced stages must not be hard-deleted; deactivation is preferred.
+`READY` jobs that have not yet been reported to the customer form the call-pending worklist. Marking the customer as informed is a separate action from delivery.
 
-The initial implementation may support moving to the next or previous active stage in sequence, with a deliberate transition to the final stage. More complex conditional workflows are out of scope unless approved.
+### 8.2 Department — configurable
+
+Departments are database records, not hardcoded branches. The initial set is Designing, Digital Printing, Flex & Vinyl, Outsource and Direct Delivery. The owner can add, rename and deactivate departments. A department referenced by a job must not be hard-deleted.
+
+Routing a job sets its department and, for outsourced work, its vendor and vendor due date. Vendors are database records. Which statuses are reachable depends on the department, as shown in 8.1.
+
+The per-category `workflow_stages` model from version 1.0 is retired. Existing stage data is migrated, not dropped.
 
 ## 9. Job status history
 
@@ -185,18 +225,23 @@ All figures must be calculated from real database records with documented defini
 - Version-controlled database migrations.
 - Automated tests and API documentation.
 
-## 13. Out of scope unless separately approved
+## 13. Scope
 
-- Inventory/raw materials.
-- Supplier management.
+### 13.1 In scope (approved in `docs/10` section 0)
+
+Beyond the version 1.0 scope: multi-line bills and quotations, bill revision and cancellation with refund handling, enquiries, department and vendor routing, previous-price lookup, customer special rates, credit limits, discount approvals, expenses, purchases and purchase rates, trader accounts and the unbilled trader work ledger, costing tools, A5 invoice/quotation/job-card/receipt printing, WhatsApp share by `wa.me` deep link, and a full activity audit trail.
+
+### 13.2 Out of scope unless separately approved
+
+- Inventory and raw-material stock.
 - Payroll or attendance.
-- GST/full accounting.
-- Automated messaging or WhatsApp.
+- GST and tax of any kind. Prices are exclusive of GST and that remains a printed note only. See the accepted risk in `docs/10` section 0.
+- Automated or API-based messaging. WhatsApp is a deep link the operator sends by hand.
 - Online payment collection.
-- Customer self-service portal.
+- Customer self-service portal and tokenised public links.
 - Multi-shop tenancy.
 - Advanced production scheduling.
-- AI-generated quotations.
+- AI-generated quotations or any model-backed feature.
 - Any other unrequested feature.
 
 ## 14. Delivery requirements

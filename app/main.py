@@ -5,6 +5,7 @@ from fastapi import FastAPI
 
 from app.api.health import router as health_router
 from app.api.v1.router import api_router
+from app.api.v2 import api_v2_router
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.db.session import wait_for_database
@@ -33,6 +34,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(application)
     application.include_router(health_router)
     application.include_router(api_router, prefix="/api/v1")
+    application.include_router(api_v2_router, prefix="/api/v2")
     return application
 
 
