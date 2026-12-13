@@ -5,7 +5,8 @@ import { use, useState } from "react";
 import { DocumentForm } from "@/components/erp/DocumentForm";
 import { Field, Modal, Msg, Status, Table } from "@/components/erp/kit";
 import { can, useMe } from "@/components/erp/Shell";
-import { dmy, errorMessage, get, MODES, modeLabel, post, rs, todayISO, useLoad, waLink } from "@/lib/erp";
+import { dmy, errorMessage, get, MODES, modeLabel, post, rs, todayISO, useLoad } from "@/lib/erp";
+import { copyDocumentShareText, shareDocumentOnWhatsApp } from "@/lib/documentShare";
 import { toLines, type Doc } from "@/lib/docs";
 
 const CANCEL_TYPES: [string, string][] = [
@@ -39,8 +40,22 @@ export default function DocumentPage({ params }: { params: Promise<{ id: string 
   }
 
   async function share() {
-    const r = await get<{ text: string; phone: string }>(`/documents/${id}/share-text`);
-    window.open(waLink(r.phone, r.text), "_blank");
+    setMsg({ error: "", ok: "" });
+    try {
+      await shareDocumentOnWhatsApp(id);
+    } catch (e) {
+      setMsg({ error: errorMessage(e), ok: "" });
+    }
+  }
+
+  async function copyShare() {
+    setMsg({ error: "", ok: "" });
+    try {
+      await copyDocumentShareText(id);
+      setMsg({ error: "", ok: "Message copied — paste it in WhatsApp." });
+    } catch (e) {
+      setMsg({ error: errorMessage(e), ok: "" });
+    }
   }
 
   return (
@@ -64,6 +79,7 @@ export default function DocumentPage({ params }: { params: Promise<{ id: string 
           <Link className="btn" href={`/print/${id}`}>Print colour</Link>
           <Link className="btn secondary" href={`/print/${id}?letterhead=1`}>Print on letterhead</Link>
           <button className="secondary" onClick={share}>WhatsApp</button>
+          <button className="secondary" onClick={copyShare}>Copy message</button>
           {bill && active && can(me, "Payments") && Number(doc.balance) > 0 && <button onClick={() => setModal("pay")}>Receive payment</button>}
           {active && can(me, bill ? "Edit Bill" : "Quotation") && <button className="secondary" onClick={() => setModal("revise")}>Revise</button>}
           {!bill && active && can(me, "New Bill") && <button onClick={() => setModal("convert")}>Convert to bill</button>}

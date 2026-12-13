@@ -1,8 +1,9 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, use } from "react";
-import { dmy, get, rs, useLoad } from "@/lib/erp";
+import { Suspense, use, useState } from "react";
+import { copyDocumentShareText } from "@/lib/documentShare";
+import { dmy, errorMessage, get, rs, useLoad, waLink } from "@/lib/erp";
 import type { Doc } from "@/lib/docs";
 
 const CSS = `@page{size:A5 portrait;margin:0}html,body{margin:0;padding:0}body{font:8pt Arial,sans-serif;color:#202020;background:#eee}
@@ -74,10 +75,62 @@ function Sheet({ doc, rows, start, settings, letter, last, page, pages }: {
 }
 
 function Print({ id }: { id: string }) {
-  const letter = useSearchParams().get("letterhead") === "1";
+  const searchParams = useSearchParams();
+  const letter = searchParams.get("letterhead") === "1";
+  const shareMode = searchParams.get("share") === "1";
   const { data, error } = useLoad(() => Promise.all([get<Doc>(`/documents/${id}`), get<Record<string, string>>("/settings")]), [id]);
-  if (!data) return <div className="controls">{error || "Loading…"}</div>;
-  const [doc, settings] = data;
+  const doc = data?.[0];
+  const settings = data?.[1];
+  const [shareErr, setShareErr] = useState("");
+  const [copyOk, setCopyOk] = useState("");
+
+  async function copyShareMsg() {
+    setShareErr("");
+    setCopyOk("");
+    try {
+      await copyDocumentShareText(id);
+      setCopyOk("Message copied — paste it in WhatsApp.");
+    } catch (e) {
+      setShareErr(errorMessage(e));
+    }
+  }
+
+  async function whatsappShare() {
+    if (!doc) return;
+    setShareErr("");
+    setCopyOk("");
+    try {
+      const share = await get<{ text: string; phone: string }>(`/documents/${id}/share-text`);
+      const root = document.getElementById("print-sheets");
+      if (!root) throw new Error("Print preview is not ready yet.");
+      const html2pdf = (await import("html2pdf.js")).default;
+      const blob = await html2pdf()
+        .set({
+          margin: 0,
+          html2canvas: { scale: 2, useCORS: true, logging: false },
+          jsPDF: { unit: "mm", format: "a5", orientation: "portrait" },
+          pagebreak: { mode: ["css", "legacy"] },
+        })
+        .from(root)
+        .outputPdf("blob");
+      const file = new File([blob], `${doc.number}.pdf`, { type: "application/pdf" });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ title: doc.number, text: share.text, files: [file] });
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = file.name;
+      a.click();
+      URL.revokeObjectURL(url);
+      window.open(waLink(share.phone, share.text), "_blank", "noopener,noreferrer");
+    } catch (e) {
+      setShareErr(errorMessage(e));
+    }
+  }
+
+  if (!data || !doc || !settings) return <div className="controls">{error || "Loading…"}</div>;
   const rows: Row[] = [];
   for (const i of doc.items ?? []) {
     rows.push({ desc: i.description, size: i.size_text ?? "", qty: String(Number(i.quantity)), rate: rs(i.rate), amount: rs(i.amount) });
@@ -98,14 +151,22 @@ function Print({ id }: { id: string }) {
       <style>{CSS}</style>
       <div className="controls">
         <button onClick={() => print()}>Print / Save PDF</button>{" "}
+        <button type="button" onClick={() => void whatsappShare()}>Share on WhatsApp</button>{" "}
+        <button type="button" onClick={() => void copyShareMsg()}>Copy message</button>{" "}
+        {shareErr && <span style={{ color: "#c84759", marginLeft: 8 }}>{shareErr}</span>}
+        {copyOk && <span style={{ color: "#39936b", marginLeft: 8 }}>{copyOk}</span>}
+        <br />
         {letter ? "A5 letterhead – black ink, preprinted branding omitted." : "A5 full colour – company contact included."}{" "}
         {chunks.length} page(s) · A5 · 100% scale · browser headers/footers OFF.
+        {shareMode ? " · Tap Share on WhatsApp to send the PDF with the message." : ""}
       </div>
-      {chunks.map((c, i) => {
-        const s = start;
-        start += c.length;
-        return <Sheet key={i} doc={doc} rows={c} start={s} settings={settings} letter={letter} last={i === chunks.length - 1} page={i + 1} pages={chunks.length} />;
-      })}
+      <div id="print-sheets">
+        {chunks.map((c, i) => {
+          const s = start;
+          start += c.length;
+          return <Sheet key={i} doc={doc} rows={c} start={s} settings={settings} letter={letter} last={i === chunks.length - 1} page={i + 1} pages={chunks.length} />;
+        })}
+      </div>
     </>
   );
 }
