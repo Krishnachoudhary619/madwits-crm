@@ -16,7 +16,9 @@ const CSS = `@page{size:A5 portrait;margin:0}html,body{margin:0;padding:0}body{f
 .meta{display:grid;grid-template-columns:1fr 48mm;gap:3mm;line-height:1.25;margin-bottom:3mm;overflow-wrap:anywhere}.meta b{font-size:9pt}
 .items{border:.3mm solid #a0a0a0}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:7.5pt}
 th,td{white-space:normal;padding:1.25mm 1mm;text-align:left;overflow-wrap:anywhere;border:0}th{background:#343640;color:#fff;print-color-adjust:exact;-webkit-print-color-adjust:exact}
-tbody tr:nth-child(even){background:#f0f0f0;print-color-adjust:exact;-webkit-print-color-adjust:exact}td:last-child,th:last-child{text-align:right}
+tbody tr:nth-child(even){background:#f0f0f0;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+td.num,th.num{text-align:right}
+.desc{font-size:6.5pt;line-height:1.2;color:#333}
 .lower{display:grid;grid-template-columns:1fr 46mm;gap:3mm;margin-top:2mm}.terms{font-size:6pt;line-height:1.18;margin:1mm 0}
 .totals div{display:flex;justify-content:space-between;padding:1mm 1.5mm}.total{font-size:9pt}
 .foot{margin-top:auto;padding-top:2mm}.sign{text-align:right;margin-bottom:1mm}.contact{border-top:.6mm solid #ffc400;padding-top:1mm;font-size:6.5pt;line-height:1.25}
@@ -27,9 +29,13 @@ tbody tr:nth-child(even){background:#f0f0f0;print-color-adjust:exact;-webkit-pri
 .controls{position:sticky;top:0;background:#fff;padding:10px;z-index:3;font:14px Arial}.controls button{background:#ffca00;border:0;padding:8px 14px;border-radius:6px;font-weight:bold;cursor:pointer}
 @media print{body{background:#fff}.controls{display:none!important}.sheet{margin:0!important;box-shadow:none!important}}`;
 
-type Row = { desc: string; size: string; qty: string; rate: string; amount: string };
-const PER_PAGE = 14;
-const LAST_PAGE = 9;
+type Row = { item: string; detail: string; size: string; qty: string; rate: string; amount: string };
+const PER_PAGE = 12;
+const LAST_PAGE = 8;
+
+function lineDetail(material: string | null, finish: string | null): string {
+  return [material, finish].filter((s) => s && s.trim()).join(" · ");
+}
 
 function Sheet({ doc, rows, start, settings, letter, last, page, pages }: {
   doc: Doc; rows: Row[]; start: number; settings: Record<string, string>; letter: boolean; last: boolean; page: number; pages: number;
@@ -47,9 +53,28 @@ function Sheet({ doc, rows, start, settings, letter, last, page, pages }: {
       </div>
       <div className="items">
         <table>
-          <colgroup><col style={{ width: "7%" }} /><col style={{ width: "37%" }} /><col style={{ width: "17%" }} /><col style={{ width: "9%" }} /><col style={{ width: "14%" }} /><col style={{ width: "16%" }} /></colgroup>
-          <thead><tr><th>Sr.</th><th>Item Description</th><th>Size</th><th>Qty.</th><th>Rate</th><th>Total</th></tr></thead>
-          <tbody>{rows.map((r, k) => <tr key={k}><td>{start + k + 1}</td><td>{r.desc}</td><td>{r.size}</td><td>{r.qty}</td><td>{r.rate}</td><td>{r.amount}</td></tr>)}</tbody>
+          <colgroup>
+            <col style={{ width: "5%" }} /><col style={{ width: "22%" }} /><col style={{ width: "22%" }} />
+            <col style={{ width: "12%" }} /><col style={{ width: "7%" }} /><col style={{ width: "14%" }} /><col style={{ width: "14%" }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>Sr.</th><th>Item</th><th>Description</th><th>Size</th><th>Qty.</th><th className="num">Rate</th><th className="num">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, k) => (
+              <tr key={k}>
+                <td>{start + k + 1}</td>
+                <td>{r.item}</td>
+                <td className="desc">{r.detail}</td>
+                <td>{r.size}</td>
+                <td>{r.qty}</td>
+                <td className="num">{r.rate}</td>
+                <td className="num">{r.amount}</td>
+              </tr>
+            ))}
+          </tbody>
         </table>
       </div>
       {last && (
@@ -133,10 +158,26 @@ function Print({ id }: { id: string }) {
   if (!data || !doc || !settings) return <div className="controls">{error || "Loading…"}</div>;
   const rows: Row[] = [];
   for (const i of doc.items ?? []) {
-    rows.push({ desc: i.description, size: i.size_text ?? "", qty: String(Number(i.quantity)), rate: rs(i.rate), amount: rs(i.amount) });
+    rows.push({
+      item: i.description,
+      detail: lineDetail(i.material, i.finish),
+      size: i.size_text ?? "",
+      qty: String(Number(i.quantity)),
+      rate: rs(i.rate),
+      amount: rs(i.amount),
+    });
   }
   for (const i of doc.items ?? []) {
-    if (Number(i.design_charge) > 0) rows.push({ desc: `Designing Charges – ${i.description}`, size: "", qty: "1", rate: rs(i.design_charge), amount: rs(i.design_charge) });
+    if (Number(i.design_charge) > 0) {
+      rows.push({
+        item: `Designing Charges – ${i.description}`,
+        detail: "",
+        size: "",
+        qty: "1",
+        rate: rs(i.design_charge),
+        amount: rs(i.design_charge),
+      });
+    }
   }
   const chunks: Row[][] = [];
   let rest = rows;
