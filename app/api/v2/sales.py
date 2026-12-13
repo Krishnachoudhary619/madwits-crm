@@ -249,6 +249,40 @@ def list_payments(date_from: date | None = None, date_to: date | None = None, mo
                  int(total or 0), p)
 
 
+def _receipt_row(db: Session, receipt_id: UUID) -> tuple[Receipt, Document]:
+    receipt = db.get(Receipt, receipt_id)
+    if receipt is None:
+        raise NotFound("Receipt not found.")
+    doc = docs.get_document(db, receipt.document_id)
+    return receipt, doc
+
+
+@router.get("/payments/{receipt_id}")
+def get_receipt(receipt_id: UUID, db: Session = Depends(get_db),
+                user: User = Depends(perms.require("Payments"))):
+    receipt, doc = _receipt_row(db, receipt_id)
+    doc_out = docs.serialize(db, doc, with_items=True)
+    return {
+        **pay.serialize(receipt),
+        "bill_number": doc.number,
+        "customer_name": doc.customer.name,
+        "customer_phone": doc.customer.phone,
+        "customer_address": doc.customer_address or doc.customer.address,
+        "bill_total": str(money(doc.total)),
+        "balance": str(docs.balance(db, doc)),
+        "items": doc_out["items"],
+    }
+
+
+@router.get("/payments/{receipt_id}/share-text")
+def receipt_share_text(receipt_id: UUID, db: Session = Depends(get_db),
+                       user: User = Depends(perms.require("Payments"))):
+    receipt, doc = _receipt_row(db, receipt_id)
+    docs.log(db, user, "shareWhatsApp", receipt.number, bill=doc.number, kind="receipt")
+    db.commit()
+    return {"text": pay.share_receipt_text(db, receipt, doc), "phone": doc.customer.phone}
+
+
 @router.post("/payments", status_code=201)
 def add_payment(body: ReceiptIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     doc = docs.get_document(db, body.document_id, for_update=True)

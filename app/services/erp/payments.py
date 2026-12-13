@@ -13,7 +13,7 @@ from app.core.dates import shop_today
 from app.models import User
 from app.models.erp import Document, PaymentAdjustment, Receipt
 from app.services.erp import perms
-from app.services.erp.common import Conflict, Invalid, NotFound, log, money, next_number
+from app.services.erp.common import Conflict, Invalid, NotFound, log, money, next_number, setting
 
 MODES = ("CASH", "UPI", "CARD", "BANK", "CREDIT", "OTHER")
 
@@ -76,3 +76,12 @@ def serialize(r: Receipt) -> dict:
     return {"id": str(r.id), "number": r.number, "document_id": str(r.document_id),
             "amount": str(money(r.amount)), "mode": r.mode, "reference": r.reference,
             "paid_on": r.paid_on.isoformat(), "notes": r.notes}
+
+
+def share_receipt_text(db: Session, receipt: Receipt, doc: Document) -> str:
+    company = setting(db, "Company", "MadWits")
+    paid = receipt.paid_on.strftime("%d/%m/%Y")
+    ref = f" Reference: {receipt.reference}." if receipt.reference else ""
+    return (f"Dear {doc.customer.name}, {company} payment receipt {receipt.number} "
+            f"for bill {doc.number} | ₹{money(receipt.amount)} received via {receipt.mode} "
+            f"on {paid}.{ref} Thank you.")

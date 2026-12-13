@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Field, Msg, Pager, Table } from "@/components/erp/kit";
 import { useMe } from "@/components/erp/Shell";
+import { shareReceiptOnWhatsApp } from "@/lib/documentShare";
 import { dmy, errorMessage, get, MODES, modeLabel, post, rs, todayISO, useLoad, type Paged } from "@/lib/erp";
 
 type Receipt = { id: string; number: string; document_id: string; bill_number: string; customer_name: string; amount: string; mode: string; reference: string | null; paid_on: string };
@@ -18,6 +19,15 @@ export default function Payments() {
   const receipts = useLoad(() => get<Paged<Receipt>>("/payments", { ...f, page }), [JSON.stringify(f), page]);
   const due = useLoad(() => get<{ items: Due[]; count: number; total: string }>("/reports/outstanding-ageing", { page: duePage }), [duePage]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+
+  async function whatsappReceipt(id: string) {
+    setMsg({ error: "", ok: "" });
+    try {
+      await shareReceiptOnWhatsApp(id);
+    } catch (e) {
+      setMsg({ error: errorMessage(e), ok: "" });
+    }
+  }
 
   async function refund(r: Receipt) {
     const amount = prompt(`Refund amount for ${r.number} (max ${r.amount})`, r.amount);
@@ -50,10 +60,14 @@ export default function Payments() {
           <Field label="Mode"><select value={f.mode} onChange={set("mode")}><option value="">All</option>{MODES.map((m) => <option key={m} value={m}>{modeLabel(m)}</option>)}</select></Field>
         </div>
         <Msg {...msg} />
-        <Table head={["Receipt", "Date", "Bill", "Customer", "Mode", "Reference", "Amount", ""]}
+        <Table head={["Receipt", "Date", "Bill", "Customer", "Mode", "Reference", "Amount", "Actions"]}
           rows={(receipts.data?.items ?? []).map((r) => [r.number, dmy(r.paid_on),
             <Link key={r.id} href={`/documents/${r.document_id}`}>{r.bill_number}</Link>, r.customer_name, modeLabel(r.mode), r.reference ?? "", rs(r.amount),
-            me?.is_owner ? <button key="r" className="small secondary" onClick={() => refund(r)}>Refund</button> : ""])} />
+            <div className="row" key={`a-${r.id}`}>
+              <Link className="btn small secondary" href={`/print/receipt/${r.id}`}>Print</Link>
+              <button className="small secondary" type="button" onClick={() => void whatsappReceipt(r.id)}>WhatsApp</button>
+              {me?.is_owner && <button className="small secondary" type="button" onClick={() => refund(r)}>Refund</button>}
+            </div>])} />
         {receipts.data && <Pager page={page} total={receipts.data.total} size={receipts.data.page_size} onPage={setPage} />}
       </section>
     </>
