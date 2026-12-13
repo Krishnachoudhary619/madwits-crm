@@ -10,6 +10,7 @@
 - `docs/06-development-roadmap.md` defines implementation order and acceptance gates.
 - `docs/07-backend-acceptance-report.md` is the final verification report template.
 - `docs/08-production-deployment.md` is the production deploy and backup runbook.
+- `DEPLOYMENT.md`, `BACKUP.md` and `RESTORE.md` are the EC2 + Nginx + S3 runbooks. Where they conflict with `docs/08`, follow the EC2 runbooks for AWS hosts and `docs/09` for the temporary Render demo.
 - `docs/09-render-demo.md` is the temporary Render demo checklist.
 - `docs/10-gsheet-erp-parity-plan.md` analyses the shop's own Google Sheets ERP and holds the decisions of record for the v2 build. Where it conflicts with an older document, section 0 of this file wins.
 - `docs/11-ui-design-spec.md` is the approved visual target. Match it rather than inventing styling.

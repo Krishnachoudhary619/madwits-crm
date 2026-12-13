@@ -280,3 +280,17 @@ A negative payment amount is rejected. Refunds go through `/payment-adjustments`
 ### 10.10 Expenses, purchases, traders, costing
 
 `expenses`, `purchases`, `purchase-rates`, `trader-work` with standard list and create. `POST /costing/estimate` and `POST /costing/sheet-layout` are stateless calculators.
+
+### 10.11 Database backups (production host)
+
+Backup records are stored in S3 and on a Docker volume. They are not stored in the CRM PostgreSQL database.
+
+| Method | Path | Access |
+| --- | --- | --- |
+| `GET` | `/backups` — summary tiles plus paginated history | `OWNER` only |
+| `GET` | `/backups/{id}` — one record including error text | `OWNER` only |
+| `GET` | `/backups/{id}/download` — short-lived S3 pre-signed URL | `OWNER` only |
+| `GET` | `/api/v2/backup-status/public` — public summary, no S3 keys or credentials | `X-Backup-Status-Token` |
+| `GET`/`POST` | `/backup-status` — HTML status page | backup status token cookie |
+
+Download never returns a permanent S3 URL or AWS credentials. The HTML page is `noindex` and rate-limited.

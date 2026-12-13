@@ -18,6 +18,8 @@ export async function proxyToBackend(
   const contentType = request.headers.get("content-type");
   if (contentType) headers.set("content-type", contentType);
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  const backupToken = request.headers.get("x-backup-status-token");
+  if (backupToken) headers.set("x-backup-status-token", backupToken);
 
   const method = request.method.toUpperCase();
   const body =

@@ -17,6 +17,7 @@ const NAV: [string, string, (me: Me) => boolean][] = [
   ["Purchases", "/purchases", (m) => can(m, "Purchases")],
   ["Reports", "/reports", (m) => can(m, "Reports")],
   ["Settings", "/settings", (m) => m.is_owner],
+  ["Backups", "/backups", (m) => m.is_owner],
   ["Staff Login", "/staff", (m) => m.is_owner],
   ["Cancellation Report", "/cancellations", (m) => can(m, "Cancellation Report")],
   ["Costing Tools", "/costing", () => true],

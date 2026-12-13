@@ -17,7 +17,8 @@ Five roles: `OWNER`, `ACCOUNTANT`, `DESIGNER`, `PRODUCTION`, `OFFICE`.
 - manage staff logins (create, update, reset password, force logout, delete with job reassignment),
 - cancel a bill,
 - view the profit report,
-- edit masters, settings, departments, vendors, traders, special rates and credit limits.
+- edit masters, settings, departments, vendors, traders, special rates and credit limits,
+- view backup history and download database backups.
 
 The other four roles carry an explicit permission set drawn from this list:
 

@@ -62,6 +62,14 @@ class Settings(BaseSettings):
     db_connect_retries: int = 10
     db_connect_retry_delay_seconds: float = 1.0
 
+    aws_region: str | None = None
+    s3_backup_bucket: str | None = None
+    backup_metadata_dir: str = "/var/lib/crm-backup/metadata"
+    backup_status_token: str | None = None
+    backup_schedule: str = "0 2 * * *"
+    backup_retention_days: int = 30
+    backup_download_ttl_seconds: int = 120
+
     @model_validator(mode="after")
     def require_database_configuration(self) -> "Settings":
         has_url = bool(self.database_url)

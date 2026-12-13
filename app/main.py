@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api.backup_status import router as backup_status_router
 from app.api.health import router as health_router
 from app.api.v1.router import api_router
 from app.api.v2 import api_v2_router
@@ -33,6 +34,7 @@ def create_app() -> FastAPI:
     )
     register_exception_handlers(application)
     application.include_router(health_router)
+    application.include_router(backup_status_router)
     application.include_router(api_router, prefix="/api/v1")
     application.include_router(api_v2_router, prefix="/api/v2")
     return application

@@ -1,0 +1,17 @@
+{
+  "Rules": [
+    {
+      "ID": "crm-backup-30-day-retention",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "backups/" },
+      "Expiration": { "Days": 30 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 30 }
+    },
+    {
+      "ID": "crm-backup-metadata-30-day-retention",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "metadata/" },
+      "Expiration": { "Days": 30 }
+    }
+  ]
+}
