@@ -2,7 +2,7 @@
 
 import { ReactNode, useState } from "react";
 import { Field, Msg, Pager, Table } from "@/components/erp/kit";
-import { errorMessage, get, post, useLoad, type Paged } from "@/lib/erp";
+import { customerIdentityError, errorMessage, get, post, useLoad, type Paged } from "@/lib/erp";
 
 export type Col = { key: string; label: string; type?: string; options?: { value: string; label: string }[]; required?: boolean };
 
@@ -27,6 +27,10 @@ export function Ledger<T extends Record<string, unknown>>({ title, path, fields,
   async function save() {
     setMsg({ error: "", ok: "" });
     try {
+      if (fields.some((f) => f.key === "customer_name") && fields.some((f) => f.key === "phone")) {
+        const invalid = customerIdentityError(form.customer_name ?? "", form.phone ?? "");
+        if (invalid) throw new Error(invalid);
+      }
       const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ""));
       await post(path, body);
       setForm({});
@@ -51,7 +55,14 @@ export function Ledger<T extends Record<string, unknown>>({ title, path, fields,
                   {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               ) : (
-                <input type={f.type ?? "text"} value={form[f.key] ?? ""} onChange={(e) => setForm((x) => ({ ...x, [f.key]: e.target.value }))} />
+                <input
+                  type={f.key === "phone" ? "tel" : f.type ?? "text"}
+                  inputMode={f.key === "phone" ? "numeric" : undefined}
+                  required={f.key === "customer_name" || f.key === "phone" || f.required}
+                  maxLength={f.key === "phone" ? 15 : undefined}
+                  value={form[f.key] ?? ""}
+                  onChange={(e) => setForm((x) => ({ ...x, [f.key]: e.target.value }))}
+                />
               )}
             </Field>
           ))}

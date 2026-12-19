@@ -304,7 +304,7 @@ Built from existing active bills (udhari) and receipts (jama). It does not creat
 | `GET` | `/customers/{id}/khata?date_from&date_to` — opening, period work/received, closing, running-balance rows | `Customer Search` / `Sales Register` / `Payments` |
 | `GET` | `/customers/{id}/khata/share-text` — WhatsApp body; PDF is the print page | same |
 | `POST` | `/customers/{id}/khata-receipt` — applies a receipt FIFO to the oldest outstanding bills via existing `add_receipt` | `Payments` |
-| `POST` | `/customers` — create/reuse a customer (name may default to the mobile) | `Customer Search` / `New Bill` |
+| `POST` | `/customers` — create/reuse a customer; name required; mobile must be a 10-digit number (0/91 prefix allowed) | `Customer Search` / `New Bill` |
 | `PATCH` | `/customers/{id}` — name, phone, address, business_name. Invoice print reads the live customer name. | `Customer Search` / `Sales Register` / `Payments` |
 
 Job rows on the Khata screen are saved with `POST /documents`. Edits use `POST /documents/{id}/revisions`. Print/share uses `/print/khata/{id}` and the same html2pdf + `navigator.share` path as bills and receipts. Statement generation does not post a sale or mark the account paid. Overpayment is rejected (same rule as bill receipts).

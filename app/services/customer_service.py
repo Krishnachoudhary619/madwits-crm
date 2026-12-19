@@ -4,6 +4,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Customer, Job
+from app.services.erp.common import require_customer_name, require_mobile
 
 CUSTOMER_SORT_FIELDS = {
     "name": Customer.name,
@@ -26,8 +27,8 @@ def create_customer(
     notes: str | None = None,
 ) -> Customer:
     customer = Customer(
-        name=name.strip(),
-        phone=phone.strip(),
+        name=require_customer_name(name),
+        phone=require_mobile(phone),
         business_name=business_name.strip() if business_name else None,
         address=address.strip() if address else None,
         notes=notes.strip() if notes else None,
@@ -80,9 +81,9 @@ def update_customer(
     is_active: bool | None = None,
 ) -> Customer:
     if name is not None:
-        customer.name = name.strip()
+        customer.name = require_customer_name(name)
     if phone is not None:
-        customer.phone = phone.strip()
+        customer.phone = require_mobile(phone)
     if business_name is not None:
         customer.business_name = business_name.strip() or None
     if address is not None:

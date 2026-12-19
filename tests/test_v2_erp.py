@@ -203,6 +203,20 @@ def test_khata_statement_and_fifo_payment(api_client, schema_engine, owner):
                             json={"name": "Nope", "phone": phone}).status_code == 403
 
 
+def test_customer_name_and_mobile_are_validated(api_client, owner):
+    blank_name = api_client.post(f"{V2}/customers", headers=owner, json={"name": "  ", "phone": "9820809898"})
+    assert blank_name.status_code == 422
+    bad_phone = api_client.post(f"{V2}/customers", headers=owner, json={"name": "Ravi", "phone": "12345"})
+    assert bad_phone.status_code == 422
+    landline = api_client.post(f"{V2}/customers", headers=owner, json={"name": "Ravi", "phone": "02227701234"})
+    assert landline.status_code == 422
+    bill = api_client.post(f"{V2}/documents", headers=owner, json={
+        "doc_type": "BILL", "customer_name": "", "phone": "9820809898",
+        "items": [{"description": "Flex", "quantity": 1, "rate": 10}],
+    })
+    assert bill.status_code == 422
+
+
 def test_dashboard_summary(api_client, owner):
     r = api_client.get(f"{V2}/dashboard/summary", headers=owner)
     assert r.status_code == 200

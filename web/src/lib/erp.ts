@@ -47,8 +47,22 @@ export const label = (s: string | null | undefined) => (s ? STATUS_LABEL[s] ?? s
 export const MODES = ["CASH", "UPI", "CARD", "BANK", "CREDIT", "OTHER"];
 export const modeLabel = (m: string) => m.charAt(0) + m.slice(1).toLowerCase();
 
-export function waLink(phone: string, text: string): string {
+export function mobileDigits(phone: string): string {
   let digits = phone.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  return digits;
+}
+
+export function customerIdentityError(name: string, phone: string): string | null {
+  if (!name.trim()) return "Customer name is required.";
+  const digits = mobileDigits(phone);
+  if (digits.length !== 10 || !/^[6-9]/.test(digits)) return "Enter a valid 10-digit mobile number.";
+  return null;
+}
+
+export function waLink(phone: string, text: string): string {
+  let digits = mobileDigits(phone);
   if (digits.length === 10) digits = `91${digits}`;
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }

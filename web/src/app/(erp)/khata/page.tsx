@@ -6,7 +6,7 @@ import { CustomerEdit } from "@/components/erp/CustomerEdit";
 import { Field, Modal, Msg, Table } from "@/components/erp/kit";
 import { can, useMe } from "@/components/erp/Shell";
 import { khataPrintUrl, shareKhataOnWhatsApp } from "@/lib/documentShare";
-import { errorMessage, get, MODES, modeLabel, post, rs, todayISO, useLoad, type Paged } from "@/lib/erp";
+import { customerIdentityError, errorMessage, get, MODES, modeLabel, post, rs, todayISO, useLoad, type Paged } from "@/lib/erp";
 import type { Khata, KhataRow } from "@/lib/khata";
 
 type Customer = { id: string; name: string; phone: string; address: string | null };
@@ -141,7 +141,9 @@ export default function KhataPage() {
   async function addCustomer() {
     setMsg({ error: "", ok: "" });
     try {
-      const c = await post<Customer>("/customers", { name: newbie.name.trim() || newbie.phone.trim(), phone: newbie.phone.trim() });
+      const invalid = customerIdentityError(newbie.name, newbie.phone);
+      if (invalid) throw new Error(invalid);
+      const c = await post<Customer>("/customers", { name: newbie.name.trim(), phone: newbie.phone.trim() });
       setNewOpen(false);
       setNewbie({ name: "", phone: "" });
       pick(c);
@@ -291,10 +293,13 @@ export default function KhataPage() {
       )}
 
       {newOpen && (
-        <Modal title="New customer / vyapari" onClose={() => setNewOpen(false)}>
-          <Field label="Name (optional)"><input value={newbie.name} onChange={(e) => setNewbie({ ...newbie, name: e.target.value })} /></Field>
-          <Field label="Mobile number"><input value={newbie.phone} onChange={(e) => setNewbie({ ...newbie, phone: e.target.value })} /></Field>
-          <button type="button" style={{ marginTop: 10 }} onClick={() => void addCustomer()}>Save customer</button>
+        <Modal title="New customer / vyapari" onClose={() => { setNewOpen(false); setMsg({ error: "", ok: "" }); }}>
+          <form onSubmit={(e) => { e.preventDefault(); void addCustomer(); }}>
+            <Field label="Name"><input required maxLength={200} value={newbie.name} onChange={(e) => setNewbie({ ...newbie, name: e.target.value })} /></Field>
+            <Field label="Mobile number"><input type="tel" inputMode="numeric" required maxLength={15} value={newbie.phone} onChange={(e) => setNewbie({ ...newbie, phone: e.target.value })} /></Field>
+            <Msg error={msg.error} />
+            <button type="submit" style={{ marginTop: 10 }}>Save customer</button>
+          </form>
         </Modal>
       )}
     </>

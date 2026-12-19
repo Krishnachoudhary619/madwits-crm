@@ -81,7 +81,24 @@ def normalize_phone(phone: str) -> str:
     digits = re.sub(r"\D", "", phone or "")
     if len(digits) == 12 and digits.startswith("91"):
         digits = digits[2:]
+    if len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
     return digits
+
+
+def require_customer_name(name: str | None) -> str:
+    clean = (name or "").strip()
+    if not clean:
+        raise Invalid("Customer name is required.")
+    return clean
+
+
+def require_mobile(phone: str | None) -> str:
+    raw = (phone or "").strip()
+    digits = normalize_phone(raw)
+    if len(digits) != 10 or digits[0] not in "6789":
+        raise Invalid("Enter a valid 10-digit mobile number.")
+    return raw
 
 
 def resolve_customer(
@@ -97,10 +114,8 @@ def resolve_customer(
         if customer is None or not customer.is_active:
             raise NotFound("Customer not found.")
     else:
-        phone_clean = (phone or "").strip()
-        name_clean = (name or "").strip()
-        if not phone_clean or not name_clean:
-            raise Invalid("Customer name and mobile number are required.")
+        phone_clean = require_mobile(phone)
+        name_clean = require_customer_name(name)
         digits = normalize_phone(phone_clean)
         candidates = db.scalars(
             select(Customer).where(

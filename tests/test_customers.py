@@ -29,19 +29,20 @@ def test_staff_can_create_search_and_update_customers(
 ) -> None:
     headers = _staff_headers(api_client, schema_engine)
     marker = unique_username("cust")
+    phone = f"98{int(uuid4().hex[:8], 16) % 10**8:08d}"
     created = api_client.post(
         "/api/v1/customers",
         headers=headers,
         json={
             "name": f"Asha {marker}",
-            "phone": f"09876{marker[-4:]}",
+            "phone": phone,
             "business_name": "Asha Prints",
         },
     )
     assert created.status_code == 201, created.text
     body = created.json()
     assert body["name"].startswith("Asha")
-    assert body["phone"].startswith("09876")
+    assert body["phone"] == phone
     assert body["is_active"] is True
 
     duplicate_phone = api_client.post(

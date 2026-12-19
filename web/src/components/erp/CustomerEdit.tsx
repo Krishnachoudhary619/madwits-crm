@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Field, Msg } from "@/components/erp/kit";
-import { errorMessage, post } from "@/lib/erp";
+import { customerIdentityError, errorMessage, post } from "@/lib/erp";
 
 export type CustomerDetails = {
   id: string;
@@ -44,7 +44,8 @@ export function CustomerEdit({
   async function save() {
     setMsg({ error: "", ok: "" });
     try {
-      if (!form.name.trim() || !form.phone.trim()) throw new Error("Name and mobile number are required.");
+      const invalid = customerIdentityError(form.name, form.phone);
+      if (invalid) throw new Error(invalid);
       const saved = await post<CustomerDetails>(`/customers/${customer.id}`, {
         name: form.name.trim(),
         phone: form.phone.trim(),
@@ -61,8 +62,8 @@ export function CustomerEdit({
   return (
     <>
       <div className="row">
-        <Field label="Customer name"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-        <Field label="Mobile"><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
+        <Field label="Customer name"><input value={form.name} required maxLength={200} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+        <Field label="Mobile"><input type="tel" inputMode="numeric" value={form.phone} required maxLength={15} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
         <Field label="Business name (optional)"><input value={form.business_name} onChange={(e) => setForm({ ...form, business_name: e.target.value })} /></Field>
       </div>
       <Field label="Address (optional)"><input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>

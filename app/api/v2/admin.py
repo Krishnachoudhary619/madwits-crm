@@ -30,7 +30,10 @@ from app.models.erp import (
 from app.services.erp import documents as docs
 from app.services.erp import khata as khata_svc
 from app.services.erp import perms
-from app.services.erp.common import Conflict, Invalid, NotFound, log, money, normalize_phone, resolve_customer
+from app.services.erp.common import (
+    Conflict, Invalid, NotFound, log, money, normalize_phone, require_customer_name,
+    require_mobile, resolve_customer,
+)
 
 router = APIRouter()
 
@@ -380,10 +383,8 @@ def patch_customer(customer_id: UUID, body: CustomerPatch, db: Session = Depends
     customer = db.get(Customer, customer_id)
     if customer is None:
         raise NotFound("Customer not found.")
-    name = body.name.strip()
-    phone = body.phone.strip()
-    if not name or not phone:
-        raise Invalid("Customer name and mobile number are required.")
+    name = require_customer_name(body.name)
+    phone = require_mobile(body.phone)
     customer.name = name
     customer.phone = phone
     customer.address = (body.address or "").strip() or None
@@ -438,8 +439,9 @@ class KhataReceiptIn(Body):
 def create_customer(body: CustomerIn, db: Session = Depends(get_db),
                     user: User = Depends(get_current_user)):
     perms.check(user, "Customer Search", "New Bill")
-    name = (body.name or "").strip() or body.phone.strip()
-    customer = resolve_customer(db, customer_id=None, phone=body.phone, name=name, address=body.address)
+    name = require_customer_name(body.name)
+    phone = require_mobile(body.phone)
+    customer = resolve_customer(db, customer_id=None, phone=phone, name=name, address=body.address)
     log(db, user, "saveCustomer", customer.phone)
     db.commit()
     return {"id": str(customer.id), "name": customer.name, "phone": customer.phone, "address": customer.address}

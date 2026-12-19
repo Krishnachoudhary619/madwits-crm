@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Field, Msg, StaffSelect } from "@/components/erp/kit";
-import { errorMessage, get, MODES, modeLabel, post, rs, todayISO, type Paged } from "@/lib/erp";
+import { customerIdentityError, errorMessage, get, MODES, modeLabel, post, rs, todayISO, type Paged } from "@/lib/erp";
 
 export type Line = {
   id?: string;
@@ -165,6 +165,10 @@ export function DocumentForm({ mode, documentId, initial, onSaved }: Props) {
 
   async function save(print: boolean) {
     if (busy) return;
+    if (mode !== "REVISION") {
+      const invalid = customerIdentityError(name, phone);
+      if (invalid) { setError(invalid); return; }
+    }
     setBusy(true);
     setError("");
     setOk("");
@@ -221,8 +225,8 @@ export function DocumentForm({ mode, documentId, initial, onSaved }: Props) {
         </div>
       )}
       <div className="row">
-        <Field label="Mobile number"><input type="tel" value={phone} disabled={mode === "REVISION"} onChange={(e) => { setPhone(e.target.value); setCustomerId(null); }} /></Field>
-        <Field label="Customer"><input value={name} disabled={mode === "REVISION"} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Mobile number"><input type="tel" inputMode="numeric" maxLength={15} required value={phone} disabled={mode === "REVISION"} onChange={(e) => { setPhone(e.target.value); setCustomerId(null); }} /></Field>
+        <Field label="Customer"><input required maxLength={200} value={name} disabled={mode === "REVISION"} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Delivery date"><input type="date" value={delivery} onChange={(e) => setDelivery(e.target.value)} /></Field>
       </div>
       {hint && <small>{hint}</small>}

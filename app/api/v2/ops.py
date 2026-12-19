@@ -39,6 +39,8 @@ from app.services.erp.common import (
     money,
     next_number,
     normalize_phone,
+    require_customer_name,
+    require_mobile,
     resolve_customer,
 )
 from app.services.erp.pricing import spec_key
@@ -212,11 +214,13 @@ def list_enquiries(status: str | None = None, due: bool = False, q: str | None =
 @router.post("/enquiries", status_code=201)
 def create_enquiry(body: EnquiryIn, db: Session = Depends(get_db),
                    user: User = Depends(perms.require("Quotation", "New Bill"))):
-    if not body.customer_name.strip() or not normalize_phone(body.phone) or not body.product.strip():
+    name = require_customer_name(body.customer_name)
+    phone = require_mobile(body.phone)
+    if not body.product.strip():
         raise Invalid("Name, mobile and product are required.")
     attributed = active_user(db, body.attributed_user_id, user)
-    e = Enquiry(number=next_number(db, "ENQUIRY"), customer_name=body.customer_name.strip(),
-                phone=body.phone.strip(), product=body.product.strip(), specification=body.specification,
+    e = Enquiry(number=next_number(db, "ENQUIRY"), customer_name=name,
+                phone=phone, product=body.product.strip(), specification=body.specification,
                 quantity=body.quantity, committed_rate=body.committed_rate, status="NEW_ENQUIRY",
                 follow_up_date=body.follow_up_date, note=body.note, created_by_user_id=user.id,
                 attributed_user_id=attributed.id)
