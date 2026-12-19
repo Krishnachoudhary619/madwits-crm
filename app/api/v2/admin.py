@@ -1,7 +1,7 @@
 """Masters, settings, users and customer profile."""
 
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -28,8 +28,9 @@ from app.models.erp import (
     Vendor,
 )
 from app.services.erp import documents as docs
+from app.services.erp import khata as khata_svc
 from app.services.erp import perms
-from app.services.erp.common import Conflict, Invalid, NotFound, log, money, normalize_phone
+from app.services.erp.common import Conflict, Invalid, NotFound, log, money, normalize_phone, resolve_customer
 
 router = APIRouter()
 
@@ -390,6 +391,57 @@ def customer_profile(customer_id: UUID, db: Session = Depends(get_db),
                            "rate": str(s.rate)} for s in rates],
         "documents": rows,
     }
+
+
+class CustomerIn(Body):
+    name: str | None = None
+    phone: str
+    address: str | None = None
+
+
+class KhataReceiptIn(Body):
+    amount: Decimal
+    mode: str
+    paid_on: date | None = None
+    notes: str | None = None
+
+
+@router.post("/customers", status_code=201)
+def create_customer(body: CustomerIn, db: Session = Depends(get_db),
+                    user: User = Depends(get_current_user)):
+    perms.check(user, "Customer Search", "New Bill")
+    name = (body.name or "").strip() or body.phone.strip()
+    customer = resolve_customer(db, customer_id=None, phone=body.phone, name=name, address=body.address)
+    log(db, user, "saveCustomer", customer.phone)
+    db.commit()
+    return {"id": str(customer.id), "name": customer.name, "phone": customer.phone, "address": customer.address}
+
+
+@router.get("/customers/{customer_id}/khata")
+def customer_khata(customer_id: UUID, date_from: date | None = None, date_to: date | None = None,
+                   db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    perms.check(user, "Customer Search", "Sales Register", "Payments")
+    return khata_svc.statement(db, customer_id, date_from, date_to)
+
+
+@router.get("/customers/{customer_id}/khata/share-text")
+def customer_khata_share_text(customer_id: UUID, date_from: date | None = None,
+                              date_to: date | None = None, db: Session = Depends(get_db),
+                              user: User = Depends(get_current_user)):
+    perms.check(user, "Customer Search", "Sales Register", "Payments")
+    data = khata_svc.statement(db, customer_id, date_from, date_to)
+    log(db, user, "shareWhatsApp", data["customer"]["phone"], kind="khata")
+    db.commit()
+    return {"text": khata_svc.share_text(db, data), "phone": data["customer"]["phone"]}
+
+
+@router.post("/customers/{customer_id}/khata-receipt", status_code=201)
+def customer_khata_receipt(customer_id: UUID, body: KhataReceiptIn, db: Session = Depends(get_db),
+                           user: User = Depends(get_current_user)):
+    created = khata_svc.receive(db, user, customer_id, body.amount, body.mode,
+                                paid_on=body.paid_on, notes=body.notes)
+    db.commit()
+    return {"receipts": created, "outstanding": khata_svc.statement(db, customer_id, None, None)["outstanding"]}
 
 
 @router.put("/customers/{customer_id}/credit-limit")

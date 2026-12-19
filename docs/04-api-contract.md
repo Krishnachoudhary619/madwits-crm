@@ -294,3 +294,16 @@ Backup records are stored in S3 and on a Docker volume. They are not stored in t
 | `GET`/`POST` | `/backup-status` — HTML status page | backup status token cookie |
 
 Download never returns a permanent S3 URL or AWS credentials. The HTML page is `noindex` and rate-limited.
+
+### 10.12 Vyapari khata (customer account book)
+
+Built from existing active bills (udhari) and receipts (jama). It does not create a second ledger or a second outstanding balance.
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| `GET` | `/customers/{id}/khata?date_from&date_to` — opening, period work/received, closing, running-balance rows | `Customer Search` / `Sales Register` / `Payments` |
+| `GET` | `/customers/{id}/khata/share-text` — WhatsApp body; PDF is the print page | same |
+| `POST` | `/customers/{id}/khata-receipt` — applies a receipt FIFO to the oldest outstanding bills via existing `add_receipt` | `Payments` |
+| `POST` | `/customers` — create/reuse a customer (name may default to the mobile) | `Customer Search` / `New Bill` |
+
+Job rows on the Khata screen are saved with `POST /documents`. Edits use `POST /documents/{id}/revisions`. Print/share uses `/print/khata/{id}` and the same html2pdf + `navigator.share` path as bills and receipts. Statement generation does not post a sale or mark the account paid. Overpayment is rejected (same rule as bill receipts).

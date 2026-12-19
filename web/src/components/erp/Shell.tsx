@@ -10,6 +10,7 @@ const NAV: [string, string, (me: Me) => boolean][] = [
   ["New Bill", "/bills/new", (m) => can(m, "New Bill")],
   ["Quotation", "/quotations", (m) => can(m, "Quotation")],
   ["Customer Search", "/customers", (m) => can(m, "Customer Search")],
+  ["Vyapari Khata", "/khata", (m) => can(m, "Customer Search") || can(m, "Sales Register") || can(m, "Payments")],
   ["Sales Register", "/register", (m) => can(m, "Sales Register")],
   ["Pending Work", "/work", (m) => can(m, "Pending Work")],
   ["Payments", "/payments", (m) => can(m, "Payments")],

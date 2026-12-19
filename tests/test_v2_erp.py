@@ -166,6 +166,35 @@ def test_numbering_is_sequential(api_client, owner, schema_engine):
         assert c.execute(text("select count(*) from activity_log where action='saveDocument'")).scalar() >= 2
 
 
+def test_khata_statement_and_fifo_payment(api_client, schema_engine, owner):
+    phone, name = "9000011122", "ABC Printers Khata"
+    first = _bill(api_client, owner, [{"description": "Visiting Card", "quantity": 500, "rate": 1.2}],
+                  customer_name=name, phone=phone)
+    _bill(api_client, owner, [{"description": "Flex Printing", "quantity": 100, "rate": 15}],
+          customer_name=name, phone=phone)
+    cid = first["customer_id"]
+    body = api_client.get(f"{V2}/customers/{cid}/khata", headers=owner).json()
+    assert Decimal(body["total_work"]) == Decimal("2100.00")
+    assert Decimal(body["outstanding"]) == Decimal("2100.00")
+    assert len([r for r in body["items"] if r["kind"] == "JOB"]) == 2
+    paid = api_client.post(f"{V2}/customers/{cid}/khata-receipt", headers=owner,
+                           json={"amount": 800, "mode": "UPI"})
+    assert paid.status_code == 201, paid.text
+    assert len(paid.json()["receipts"]) == 2
+    after = api_client.get(f"{V2}/customers/{cid}/khata", headers=owner).json()
+    assert Decimal(after["outstanding"]) == Decimal("1300.00")
+    over = api_client.post(f"{V2}/customers/{cid}/khata-receipt", headers=owner,
+                           json={"amount": 5000, "mode": "CASH"})
+    assert over.status_code == 409
+    share = api_client.get(f"{V2}/customers/{cid}/khata/share-text", headers=owner)
+    assert share.status_code == 200
+    assert "account statement" in share.json()["text"].lower()
+    created = api_client.post(f"{V2}/customers", headers=owner, json={"phone": "9000099900", "name": "PQR Graphics"})
+    assert created.status_code == 201
+    _, office = _role(api_client, schema_engine, "OFFICE")
+    assert api_client.get(f"{V2}/customers/{cid}/khata", headers=office).status_code == 403
+
+
 def test_dashboard_summary(api_client, owner):
     r = api_client.get(f"{V2}/dashboard/summary", headers=owner)
     assert r.status_code == 200
