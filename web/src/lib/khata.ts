@@ -15,7 +15,7 @@ export type KhataRow = {
 };
 
 export type Khata = {
-  customer: { id: string; name: string; phone: string; address: string | null };
+  customer: { id: string; name: string; phone: string; address: string | null; business_name: string | null };
   total_work: string;
   total_received: string;
   outstanding: string;

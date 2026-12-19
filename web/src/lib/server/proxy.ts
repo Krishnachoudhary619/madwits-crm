@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
-import { apiOrigin, TOKEN_COOKIE } from "@/lib/auth/cookies";
+import { apiOrigin, cookieSecure, TOKEN_COOKIE } from "@/lib/auth/cookies";
 
 export async function proxyToBackend(
   request: NextRequest,
@@ -39,5 +39,15 @@ export async function proxyToBackend(
   const out = new Headers();
   const ct = upstream.headers.get("content-type");
   if (ct) out.set("content-type", ct);
-  return new NextResponse(upstream.body, { status: upstream.status, headers: out });
+  const response = new NextResponse(upstream.body, { status: upstream.status, headers: out });
+  if (upstream.status === 401) {
+    response.cookies.set(TOKEN_COOKIE, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: cookieSecure(),
+      path: "/",
+      maxAge: 0,
+    });
+  }
+  return response;
 }

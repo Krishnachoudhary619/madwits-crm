@@ -14,7 +14,9 @@ export function middleware(request: NextRequest) {
     login.searchParams.set("next", pathname);
     return NextResponse.redirect(login);
   }
-  if (token && isPublic) {
+  // A leftover cookie after an API restart is not a valid session. Never bounce
+  // /login away, or /me 401s loop with dashboard Loading.
+  if (token && isPublic && !pathname.startsWith("/login")) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
   return NextResponse.next();

@@ -351,7 +351,7 @@ class SpecialRateIn(Body):
 @router.get("/customers")
 def search_customers(q: str | None = None, p: Page = Depends(), db: Session = Depends(get_db),
                      user: User = Depends(get_current_user)):
-    perms.check(user, "Customer Search", "New Bill", "Quotation", "Sales Register")
+    perms.check(user, "Customer Search", "New Bill", "Quotation", "Sales Register", "Payments")
     stmt = select(Customer).where(Customer.is_active.is_(True))
     if q and q.strip():
         term = q.strip()
@@ -366,10 +366,38 @@ def search_customers(q: str | None = None, p: Page = Depends(), db: Session = De
                    "business_name": c.business_name} for c in rows], int(total or 0), p)
 
 
+class CustomerPatch(Body):
+    name: str
+    phone: str
+    address: str | None = None
+    business_name: str | None = None
+
+
+@router.patch("/customers/{customer_id}")
+def patch_customer(customer_id: UUID, body: CustomerPatch, db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user)):
+    perms.check(user, "Customer Search", "Sales Register", "Payments")
+    customer = db.get(Customer, customer_id)
+    if customer is None:
+        raise NotFound("Customer not found.")
+    name = body.name.strip()
+    phone = body.phone.strip()
+    if not name or not phone:
+        raise Invalid("Customer name and mobile number are required.")
+    customer.name = name
+    customer.phone = phone
+    customer.address = (body.address or "").strip() or None
+    customer.business_name = (body.business_name or "").strip() or None
+    log(db, user, "saveCustomer", customer.phone)
+    db.commit()
+    return {"id": str(customer.id), "name": customer.name, "phone": customer.phone,
+            "address": customer.address, "business_name": customer.business_name}
+
+
 @router.get("/customers/{customer_id}")
 def customer_profile(customer_id: UUID, db: Session = Depends(get_db),
                      user: User = Depends(get_current_user)):
-    perms.check(user, "Customer Search", "Sales Register")
+    perms.check(user, "Customer Search", "Sales Register", "Payments")
     c = db.get(Customer, customer_id)
     if c is None:
         raise NotFound("Customer not found.")

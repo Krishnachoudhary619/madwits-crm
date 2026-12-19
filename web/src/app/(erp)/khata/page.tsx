@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { CustomerEdit } from "@/components/erp/CustomerEdit";
 import { Field, Modal, Msg, Table } from "@/components/erp/kit";
 import { can, useMe } from "@/components/erp/Shell";
 import { khataPrintUrl, shareKhataOnWhatsApp } from "@/lib/documentShare";
@@ -203,6 +204,12 @@ export default function KhataPage() {
               <div className="mwtile" style={{ background: "#39936b" }}><small>Payment received</small><b>{rs(k.total_received)}</b></div>
               <div className="mwtile" style={{ background: "#202830" }}><small>{outstanding >= 0 ? "Total outstanding" : "Advance received"}</small><b>{rs(Math.abs(outstanding))}</b></div>
             </div>
+          </section>
+
+          <section>
+            <h3 style={{ marginTop: 0 }}>Customer details</h3>
+            <p className="muted">Update name or mobile here. Reprint the bill afterwards if the invoice name must change.</p>
+            <CustomerEdit customer={k.customer} onSaved={() => void khata.reload()} />
           </section>
 
           <section>

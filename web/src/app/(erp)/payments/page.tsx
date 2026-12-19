@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { customerEditHref } from "@/components/erp/CustomerEdit";
 import { Field, Msg, Pager, Table } from "@/components/erp/kit";
 import { useMe } from "@/components/erp/Shell";
 import { shareReceiptOnWhatsApp } from "@/lib/documentShare";
 import { dmy, errorMessage, get, MODES, modeLabel, post, rs, todayISO, useLoad, type Paged } from "@/lib/erp";
 
-type Receipt = { id: string; number: string; document_id: string; bill_number: string; customer_name: string; amount: string; mode: string; reference: string | null; paid_on: string };
-type Due = { document_id: string; number: string; doc_date: string; customer_name: string; customer_phone: string; balance: string; age_days: number };
+type Receipt = { id: string; number: string; document_id: string; bill_number: string; customer_id: string; customer_name: string; amount: string; mode: string; reference: string | null; paid_on: string };
+type Due = { document_id: string; number: string; doc_date: string; customer_id: string; customer_name: string; customer_phone: string; balance: string; age_days: number };
 
 export default function Payments() {
   const me = useMe();
@@ -49,7 +50,10 @@ export default function Payments() {
         <h2>Pending payments · {due.data ? rs(due.data.total) : "…"}</h2>
         <Table head={["Bill", "Date", "Customer", "Mobile", "Age", "Balance", ""]}
           rows={(due.data?.items ?? []).map((d) => [d.number, dmy(d.doc_date), d.customer_name, d.customer_phone, `${d.age_days} days`, rs(d.balance),
-            <Link key={d.document_id} className="btn small" href={`/documents/${d.document_id}`}>Receive</Link>])} />
+            <div className="row" key={d.document_id}>
+              <Link className="btn small" href={`/documents/${d.document_id}`}>Receive</Link>
+              <Link className="btn small secondary" href={customerEditHref(d.customer_id)}>Customer</Link>
+            </div>])} />
         {due.data && <Pager page={duePage} total={due.data.count} size={50} onPage={setDuePage} />}
       </section>
       <section>
@@ -64,6 +68,7 @@ export default function Payments() {
           rows={(receipts.data?.items ?? []).map((r) => [r.number, dmy(r.paid_on),
             <Link key={r.id} href={`/documents/${r.document_id}`}>{r.bill_number}</Link>, r.customer_name, modeLabel(r.mode), r.reference ?? "", rs(r.amount),
             <div className="row" key={`a-${r.id}`}>
+              <Link className="btn small secondary" href={customerEditHref(r.customer_id)}>Customer</Link>
               <Link className="btn small secondary" href={`/print/receipt/${r.id}`}>Print</Link>
               <button className="small secondary" type="button" onClick={() => void whatsappReceipt(r.id)}>WhatsApp</button>
               {me?.is_owner && <button className="small secondary" type="button" onClick={() => refund(r)}>Refund</button>}

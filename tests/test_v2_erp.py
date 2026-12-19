@@ -191,8 +191,16 @@ def test_khata_statement_and_fifo_payment(api_client, schema_engine, owner):
     assert "account statement" in share.json()["text"].lower()
     created = api_client.post(f"{V2}/customers", headers=owner, json={"phone": "9000099900", "name": "PQR Graphics"})
     assert created.status_code == 201
+    renamed = api_client.patch(f"{V2}/customers/{cid}", headers=owner,
+                               json={"name": "ABC Printers Updated", "phone": phone, "address": "Kharghar"})
+    assert renamed.status_code == 200, renamed.text
+    billed = api_client.get(f"{V2}/documents/{first['id']}", headers=owner).json()
+    assert billed["customer_name"] == "ABC Printers Updated"
+    assert billed["customer_phone"] == phone
     _, office = _role(api_client, schema_engine, "OFFICE")
     assert api_client.get(f"{V2}/customers/{cid}/khata", headers=office).status_code == 403
+    assert api_client.patch(f"{V2}/customers/{cid}", headers=office,
+                            json={"name": "Nope", "phone": phone}).status_code == 403
 
 
 def test_dashboard_summary(api_client, owner):

@@ -143,6 +143,7 @@ def statement(db: Session, customer_id: UUID, date_from: date | None, date_to: d
             "name": customer.name,
             "phone": customer.phone,
             "address": customer.address,
+            "business_name": customer.business_name,
         },
         "total_work": str(money(lifetime_work)),
         "total_received": str(money(lifetime_paid)),

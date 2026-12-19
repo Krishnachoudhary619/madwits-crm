@@ -159,7 +159,8 @@ def outstanding_ageing(db: Session, page: int, page_size: int) -> dict:
         key = "0-30" if age <= 30 else "31-60" if age <= 60 else "61-90" if age <= 90 else "90+"
         buckets[key] += money(r.bal)
         items.append({"document_id": str(r.id), "number": r.number, "doc_date": r.doc_date.isoformat(),
-                      "customer_name": r.name, "customer_phone": r.phone, "balance": str(money(r.bal)),
+                      "customer_id": str(r.customer_id), "customer_name": r.name,
+                      "customer_phone": r.phone, "balance": str(money(r.bal)),
                       "age_days": age})
     start = (page - 1) * page_size
     return {"buckets": {k: str(money(v)) for k, v in buckets.items()},

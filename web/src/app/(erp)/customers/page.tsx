@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { CustomerEdit } from "@/components/erp/CustomerEdit";
 import { Field, Msg, Status, Table } from "@/components/erp/kit";
 import { useMe } from "@/components/erp/Shell";
 import { dmy, errorMessage, get, post, rs, useLoad, type Paged } from "@/lib/erp";
 import type { Doc } from "@/lib/docs";
 
-type Customer = { id: string; name: string; phone: string; address: string | null };
+type Customer = { id: string; name: string; phone: string; address: string | null; business_name?: string | null };
 type Profile = Customer & {
   lifetime_sales: string; received: string; outstanding: string; bill_count: number; credit_limit: string | null;
   special_rates: { id: string; description: string; rate: string }[]; documents: Doc[];
@@ -15,13 +17,19 @@ type Profile = Customer & {
 
 export default function Customers() {
   const me = useMe();
+  const params = useSearchParams();
+  const fromUrl = params.get("id");
   const [q, setQ] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(fromUrl);
   const [limit, setLimit] = useState("");
   const [msg, setMsg] = useState({ error: "", ok: "" });
   const list = useLoad(() => (q.trim().length >= 2 ? get<Paged<Customer>>("/customers", { q }) : Promise.resolve(null)), [q]);
   const profile = useLoad(() => (selected ? get<Profile>(`/customers/${selected}`) : Promise.resolve(null)), [selected]);
   const p = profile.data;
+
+  useEffect(() => {
+    if (fromUrl) setSelected(fromUrl);
+  }, [fromUrl]);
 
   async function saveLimit() {
     try {
@@ -46,6 +54,9 @@ export default function Customers() {
         <section>
           <h2>{p.name} · {p.phone}</h2>
           <p className="muted">{p.address}</p>
+          <h3>Customer details</h3>
+          <p className="muted">Save here, then reprint the invoice if the name on the bill needs to change.</p>
+          <CustomerEdit customer={p} onSaved={() => void profile.reload()} />
           <div className="cards">
             <div className="card"><small>Bills</small><b>{p.bill_count}</b></div>
             <div className="card"><small>Lifetime sales</small><b>{rs(p.lifetime_sales)}</b></div>

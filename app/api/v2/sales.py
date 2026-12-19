@@ -233,7 +233,7 @@ class AdjustmentIn(Body):
 def list_payments(date_from: date | None = None, date_to: date | None = None, mode: str | None = None,
                   p: Page = Depends(), db: Session = Depends(get_db),
                   user: User = Depends(perms.require("Payments"))):
-    stmt = (select(Receipt, Document.number, Customer.name)
+    stmt = (select(Receipt, Document.number, Customer.name, Document.customer_id)
             .join(Document, Document.id == Receipt.document_id)
             .join(Customer, Customer.id == Document.customer_id))
     if date_from:
@@ -245,7 +245,8 @@ def list_payments(date_from: date | None = None, date_to: date | None = None, mo
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     rows = db.execute(stmt.order_by(Receipt.paid_on.desc(), Receipt.number.desc())
                       .offset((p.page - 1) * p.page_size).limit(p.page_size)).all()
-    return paged([{**pay.serialize(r), "bill_number": n, "customer_name": c} for r, n, c in rows],
+    return paged([{**pay.serialize(r), "bill_number": n, "customer_name": c, "customer_id": str(cid)}
+                  for r, n, c, cid in rows],
                  int(total or 0), p)
 
 

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { use, useState } from "react";
+import { customerEditHref } from "@/components/erp/CustomerEdit";
 import { DocumentForm } from "@/components/erp/DocumentForm";
 import { Field, Modal, Msg, Status, Table } from "@/components/erp/kit";
 import { can, useMe } from "@/components/erp/Shell";
@@ -83,6 +84,7 @@ export default function DocumentPage({ params }: { params: Promise<{ id: string 
           {bill && active && can(me, "Payments") && Number(doc.balance) > 0 && <button onClick={() => setModal("pay")}>Receive payment</button>}
           {active && can(me, bill ? "Edit Bill" : "Quotation") && <button className="secondary" onClick={() => setModal("revise")}>Revise</button>}
           {!bill && active && can(me, "New Bill") && <button onClick={() => setModal("convert")}>Convert to bill</button>}
+          <Link className="btn secondary" href={customerEditHref(doc.customer_id)}>Edit customer</Link>
           {can(me, "New Bill") && <Link className="btn secondary" href={`/bills/new?from=${id}`}>Repeat</Link>}
           {active && me?.is_owner && <button className="danger" onClick={() => setModal("cancel")}>Cancel</button>}
         </div>

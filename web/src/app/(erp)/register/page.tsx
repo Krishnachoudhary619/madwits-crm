@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { customerEditHref } from "@/components/erp/CustomerEdit";
 import { DocumentForm } from "@/components/erp/DocumentForm";
 import { can, useMe } from "@/components/erp/Shell";
 import { Field, Modal, Msg, Pager, Status, Table } from "@/components/erp/kit";
@@ -94,6 +95,7 @@ export default function Register() {
               rs(d.total), rs(d.received), rs(d.balance), <Status key="s" value={d.status === "ACTIVE" ? (d.payment_status ?? "ACTIVE") : d.status} />,
               <div className="row" key="a">
                 <Link className="btn small" href={`/documents/${d.id}`}>Open</Link>
+                <Link className="btn small secondary" href={customerEditHref(d.customer_id)}>Customer</Link>
                 <Link className="btn small secondary" href={`/print/${d.id}`}>Print</Link>
                 <button className="small secondary" type="button" onClick={() => void share(d.id)}>WhatsApp</button>
                 {active && can(me, bill ? "Edit Bill" : "Quotation") && (
