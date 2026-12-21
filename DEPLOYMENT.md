@@ -61,7 +61,7 @@ Keep Block Public Access on. Lifecycle expires `backups/` and `metadata/` after 
 cp .env.production.example .env.production
 ```
 
-Set unique non-placeholder values for `POSTGRES_PASSWORD`, `JWT_SECRET` (32+ characters), `S3_BACKUP_BUCKET`, `AWS_REGION`, `BACKUP_STATUS_TOKEN` (32+ characters), `PUBLIC_URL`, and `COOKIE_SECURE=true` when serving HTTPS.
+Set unique non-placeholder values for `POSTGRES_PASSWORD`, `JWT_SECRET` (32+ characters), `S3_BACKUP_BUCKET`, `AWS_REGION`, `BACKUP_STATUS_TOKEN` (32+ characters), `PUBLIC_URL`, and `COOKIE_SECURE=true` when serving HTTPS. Optionally set `SENTRY_AUTH_TOKEN` so production web builds upload source maps.
 
 Never commit `.env.production`. Never overwrite a live env file during later deploys.
 
