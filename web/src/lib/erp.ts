@@ -10,7 +10,7 @@ export const post = <T,>(path: string, body: unknown, method = "POST") =>
 export const get = <T,>(path: string, params: Record<string, QueryValue> = {}) => v2<T>(path + qs(params));
 export { errorMessage };
 
-export type Paged<T> = { items: T[]; total: number; page: number; page_size: number };
+export type Paged<T> = { items: T[]; total: number; page: number; page_size: number; amount_total?: string };
 
 export type Me = {
   id: string;

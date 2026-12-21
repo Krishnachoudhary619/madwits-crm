@@ -57,12 +57,22 @@ export default function Dashboard() {
       </div>
       {data.tiles && (
         <div className="mwtiles">
-          {TILES.map(([k, n, c]) => (
-            <div key={k} className="mwtile" style={{ background: c }}>
-              <small>{n}</small>
-              <b>{k.startsWith("total") || k === "today_bills" ? data.tiles![k] : rs(data.tiles![k])}</b>
-            </div>
-          ))}
+          {TILES.map(([k, n, c]) => {
+            const body = (
+              <>
+                <small>{n}</small>
+                <b>{k.startsWith("total") || k === "today_bills" ? data.tiles![k] : rs(data.tiles![k])}</b>
+              </>
+            );
+            if (k === "today_collection" && can(me, "Payments")) {
+              return (
+                <Link key={k} href={`/payments?date_from=${today}&date_to=${today}`} className="mwtile" style={{ background: c, textDecoration: "none", display: "block" }}>
+                  {body}
+                </Link>
+              );
+            }
+            return <div key={k} className="mwtile" style={{ background: c }}>{body}</div>;
+          })}
         </div>
       )}
       <div className="row" style={{ margin: "12px 0" }}>

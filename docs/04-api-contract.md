@@ -245,7 +245,7 @@ Every write here takes an optional `attributed_user_id` and always records the o
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| `GET` | `/payments` — paginated, filterable by date and mode | `Payments` |
+| `GET` | `/payments` — paginated, filterable by date and mode. Also returns `amount_total` for the filtered set (not only the current page) | `Payments` |
 | `POST` | `/payments` — positive amounts only | `Payments` |
 | `GET` | `/payments/{id}/receipt-pdf` | `Payments` |
 | `POST` | `/payment-adjustments` — refund or duplicate-entry reversal, linked to a payment and a cancellation | `OWNER` only |

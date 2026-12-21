@@ -255,6 +255,20 @@ def test_customer_name_and_mobile_are_validated(api_client, owner):
     assert bill.status_code == 422
 
 
+def test_payments_list_includes_filtered_total(api_client, owner):
+    def amount(**params):
+        return Decimal(api_client.get(f"{V2}/payments", headers=owner, params=params).json()["amount_total"])
+    before, before_cash = amount(), amount(mode="CASH")
+    bill = _bill(api_client, owner, [{"description": "Diary", "quantity": 1, "rate": 200}])
+    paid = api_client.post(f"{V2}/payments", headers=owner,
+                           json={"document_id": bill["id"], "amount": 75, "mode": "CASH"})
+    assert paid.status_code == 201, paid.text
+    listed = api_client.get(f"{V2}/payments", headers=owner).json()
+    assert amount() == before + Decimal("75.00")
+    assert amount(mode="CASH") == before_cash + Decimal("75.00")
+    assert listed["page_size"] >= 1
+
+
 def test_dashboard_summary(api_client, owner):
     r = api_client.get(f"{V2}/dashboard/summary", headers=owner)
     assert r.status_code == 200

@@ -233,21 +233,29 @@ class AdjustmentIn(Body):
 def list_payments(date_from: date | None = None, date_to: date | None = None, mode: str | None = None,
                   p: Page = Depends(), db: Session = Depends(get_db),
                   user: User = Depends(perms.require("Payments"))):
+    conds = []
+    if date_from:
+        conds.append(Receipt.paid_on >= date_from)
+    if date_to:
+        conds.append(Receipt.paid_on <= date_to)
+    if mode:
+        conds.append(Receipt.mode == mode)
     stmt = (select(Receipt, Document.number, Customer.name, Document.customer_id)
             .join(Document, Document.id == Receipt.document_id)
             .join(Customer, Customer.id == Document.customer_id))
-    if date_from:
-        stmt = stmt.where(Receipt.paid_on >= date_from)
-    if date_to:
-        stmt = stmt.where(Receipt.paid_on <= date_to)
-    if mode:
-        stmt = stmt.where(Receipt.mode == mode)
+    summed = select(func.coalesce(func.sum(Receipt.amount), 0))
+    if conds:
+        stmt = stmt.where(*conds)
+        summed = summed.where(*conds)
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    amount_total = db.scalar(summed)
     rows = db.execute(stmt.order_by(Receipt.paid_on.desc(), Receipt.number.desc())
                       .offset((p.page - 1) * p.page_size).limit(p.page_size)).all()
-    return paged([{**pay.serialize(r), "bill_number": n, "customer_name": c, "customer_id": str(cid)}
-                  for r, n, c, cid in rows],
-                 int(total or 0), p)
+    out = paged([{**pay.serialize(r), "bill_number": n, "customer_name": c, "customer_id": str(cid)}
+                 for r, n, c, cid in rows],
+                int(total or 0), p)
+    out["amount_total"] = str(money(amount_total))
+    return out
 
 
 def _receipt_row(db: Session, receipt_id: UUID) -> tuple[Receipt, Document]:

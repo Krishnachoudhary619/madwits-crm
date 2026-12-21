@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { customerEditHref } from "@/components/erp/CustomerEdit";
 import { Field, Msg, Pager, Table } from "@/components/erp/kit";
 import { useMe } from "@/components/erp/Shell";
@@ -11,9 +12,19 @@ import { dmy, errorMessage, get, MODES, modeLabel, post, rs, todayISO, useLoad, 
 type Receipt = { id: string; number: string; document_id: string; bill_number: string; customer_id: string; customer_name: string; amount: string; mode: string; reference: string | null; paid_on: string };
 type Due = { document_id: string; number: string; doc_date: string; customer_id: string; customer_name: string; customer_phone: string; balance: string; age_days: number };
 
-export default function Payments() {
+export default function PaymentsPage() {
+  return <Suspense><Payments /></Suspense>;
+}
+
+function Payments() {
   const me = useMe();
-  const [f, setF] = useState({ date_from: todayISO().slice(0, 8) + "01", date_to: todayISO(), mode: "" });
+  const params = useSearchParams();
+  const today = todayISO();
+  const [f, setF] = useState({
+    date_from: params.get("date_from") || `${today.slice(0, 8)}01`,
+    date_to: params.get("date_to") || today,
+    mode: params.get("mode") || "",
+  });
   const [page, setPage] = useState(1);
   const [duePage, setDuePage] = useState(1);
   const [msg, setMsg] = useState({ error: "", ok: "" });
@@ -57,7 +68,14 @@ export default function Payments() {
         {due.data && <Pager page={duePage} total={due.data.count} size={50} onPage={setDuePage} />}
       </section>
       <section>
-        <h2>Receipts</h2>
+        <div className="row">
+          <h2 style={{ margin: 0 }}>Receipts</h2>
+          <div className="mwtile" style={{ background: "#39936b", minHeight: 0, padding: "10px 14px", marginLeft: "auto" }}>
+            <small>Total received</small>
+            <b>{receipts.data ? rs(receipts.data.amount_total) : "…"}</b>
+          </div>
+        </div>
+        <p className="muted">This total is for the dates and mode below, across every page. Use it for the daily diary.</p>
         <div className="row">
           <Field label="From"><input type="date" value={f.date_from} onChange={set("date_from")} /></Field>
           <Field label="To"><input type="date" value={f.date_to} onChange={set("date_to")} /></Field>
