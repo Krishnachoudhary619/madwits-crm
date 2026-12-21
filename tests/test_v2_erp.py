@@ -166,29 +166,68 @@ def test_numbering_is_sequential(api_client, owner, schema_engine):
         assert c.execute(text("select count(*) from activity_log where action='saveDocument'")).scalar() >= 2
 
 
-def test_khata_statement_and_fifo_payment(api_client, schema_engine, owner):
+def test_khata_is_isolated_from_bills(api_client, schema_engine, owner):
     phone, name = "9000011122", "ABC Printers Khata"
-    first = _bill(api_client, owner, [{"description": "Visiting Card", "quantity": 500, "rate": 1.2}],
-                  customer_name=name, phone=phone)
-    _bill(api_client, owner, [{"description": "Flex Printing", "quantity": 100, "rate": 15}],
-          customer_name=name, phone=phone)
-    cid = first["customer_id"]
-    body = api_client.get(f"{V2}/customers/{cid}/khata", headers=owner).json()
+    bill = _bill(api_client, owner, [{"description": "Visiting Card", "quantity": 500, "rate": 1.2}],
+                 customer_name=name, phone=phone)
+    party = api_client.post(f"{V2}/khata/parties", headers=owner, json={"name": name, "phone": phone})
+    assert party.status_code == 201, party.text
+    pid = party.json()["id"]
+    found = api_client.get(f"{V2}/khata/parties", headers=owner, params={"q": name}).json()["items"]
+    assert {row["id"] for row in found} == {pid}
+    customers = api_client.get(f"{V2}/customers", headers=owner, params={"q": name}).json()["items"]
+    assert {row["id"] for row in customers} == {bill["customer_id"]}
+    job = api_client.post(f"{V2}/khata/parties/{pid}/entries", headers=owner, json={
+        "kind": "JOB", "name": "Khata Only Flex", "qty": 100, "rate": 15,
+    })
+    assert job.status_code == 201, job.text
+    second = api_client.post(f"{V2}/khata/parties/{pid}/entries", headers=owner, json={
+        "kind": "JOB", "name": "Visiting Card", "qty": 500, "rate": 1.2,
+    })
+    assert second.status_code == 201, second.text
+    body = api_client.get(f"{V2}/khata/parties/{pid}", headers=owner).json()
     assert Decimal(body["total_work"]) == Decimal("2100.00")
     assert Decimal(body["outstanding"]) == Decimal("2100.00")
-    assert len([r for r in body["items"] if r["kind"] == "JOB"]) == 2
-    paid = api_client.post(f"{V2}/customers/{cid}/khata-receipt", headers=owner,
-                           json={"amount": 800, "mode": "UPI"})
+    assert len([row for row in body["items"] if row["kind"] == "JOB"]) == 2
+    docs = api_client.get(f"{V2}/documents", headers=owner, params={"q": "Khata Only Flex"}).json()["items"]
+    assert docs == []
+    jobs = api_client.get(f"{V2}/jobs", headers=owner, params={"q": "Khata Only Flex"}).json()["items"]
+    assert jobs == []
+    paid = api_client.post(f"{V2}/khata/parties/{pid}/entries", headers=owner,
+                           json={"kind": "PAYMENT", "amount": 800, "mode": "UPI"})
     assert paid.status_code == 201, paid.text
-    assert len(paid.json()["receipts"]) == 2
-    after = api_client.get(f"{V2}/customers/{cid}/khata", headers=owner).json()
+    after = api_client.get(f"{V2}/khata/parties/{pid}", headers=owner).json()
     assert Decimal(after["outstanding"]) == Decimal("1300.00")
-    over = api_client.post(f"{V2}/customers/{cid}/khata-receipt", headers=owner,
-                           json={"amount": 5000, "mode": "CASH"})
+    assert Decimal(after["total_received"]) == Decimal("800.00")
+    payments = api_client.get(f"{V2}/payments", headers=owner).json()["items"]
+    assert all(row.get("bill_number") != "Khata Only Flex" for row in payments)
+    over = api_client.post(f"{V2}/khata/parties/{pid}/entries", headers=owner,
+                           json={"kind": "PAYMENT", "amount": 5000, "mode": "CASH"})
     assert over.status_code == 409
-    share = api_client.get(f"{V2}/customers/{cid}/khata/share-text", headers=owner)
+    share = api_client.get(f"{V2}/khata/parties/{pid}/share-text", headers=owner)
     assert share.status_code == 200
     assert "account statement" in share.json()["text"].lower()
+    renamed = api_client.patch(f"{V2}/khata/parties/{pid}", headers=owner,
+                               json={"name": "ABC Printers Updated", "phone": phone, "address": "Kharghar"})
+    assert renamed.status_code == 200, renamed.text
+    billed = api_client.get(f"{V2}/documents/{bill['id']}", headers=owner).json()
+    assert billed["customer_name"] == name
+    edited = api_client.patch(f"{V2}/khata/entries/{job.json()['id']}", headers=owner,
+                              json={"name": "Khata Only Flex", "qty": 100, "rate": 20})
+    assert edited.status_code == 200, edited.text
+    latest = api_client.get(f"{V2}/khata/parties/{pid}", headers=owner).json()
+    assert Decimal(latest["total_work"]) == Decimal("2600.00")
+    _, office = _role(api_client, schema_engine, "OFFICE")
+    assert api_client.get(f"{V2}/khata/parties/{pid}", headers=office).status_code == 403
+    blank = api_client.post(f"{V2}/khata/parties", headers=owner, json={"name": "  ", "phone": "9000099900"})
+    assert blank.status_code == 422
+
+
+def test_customer_rename_updates_invoice(api_client, schema_engine, owner):
+    phone, name = "9000011133", "ABC Printers Shop"
+    first = _bill(api_client, owner, [{"description": "Visiting Card", "quantity": 1, "rate": 10}],
+                  customer_name=name, phone=phone)
+    cid = first["customer_id"]
     created = api_client.post(f"{V2}/customers", headers=owner, json={"phone": "9000099900", "name": "PQR Graphics"})
     assert created.status_code == 201
     renamed = api_client.patch(f"{V2}/customers/{cid}", headers=owner,
@@ -198,7 +237,6 @@ def test_khata_statement_and_fifo_payment(api_client, schema_engine, owner):
     assert billed["customer_name"] == "ABC Printers Updated"
     assert billed["customer_phone"] == phone
     _, office = _role(api_client, schema_engine, "OFFICE")
-    assert api_client.get(f"{V2}/customers/{cid}/khata", headers=office).status_code == 403
     assert api_client.patch(f"{V2}/customers/{cid}", headers=office,
                             json={"name": "Nope", "phone": phone}).status_code == 403
 

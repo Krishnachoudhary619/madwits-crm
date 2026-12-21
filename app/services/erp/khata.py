@@ -1,153 +1,209 @@
-"""Customer khata (account book) built from existing bills and receipts."""
+"""Vyapari khata: a private job/payment book, not bills or receipts."""
 from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
 
-from app.models import Customer
-from app.models.erp import Document, PaymentAdjustment, Receipt
-from app.services.erp import documents as docs
-from app.services.erp import payments as pay
+from app.models.erp import KhataEntry, KhataParty
 from app.services.erp import perms
-from app.services.erp.common import Conflict, Invalid, NotFound, log, money, setting
+from app.services.erp.common import Conflict, Invalid, NotFound, log, money, normalize_phone, require_customer_name, require_mobile, setting
+from app.services.erp.payments import MODES
+from app.core.dates import shop_today
 
 
-def _detail(material: str | None, finish: str | None, extra: str | None = None) -> str:
-    parts = [p for p in (material, finish, extra) if p and str(p).strip()]
-    return " · ".join(parts)
+def _party(db: Session, party_id: UUID) -> KhataParty:
+    party = db.get(KhataParty, party_id)
+    if party is None or not party.is_active:
+        raise NotFound("Vyapari account not found.")
+    return party
 
 
-def _events(db: Session, customer_id: UUID) -> list[dict]:
-    bills = db.scalars(
-        select(Document)
-        .where(
-            Document.customer_id == customer_id,
-            Document.doc_type == "BILL",
-            Document.status == "ACTIVE",
+def _public_party(party: KhataParty) -> dict:
+    return {
+        "id": str(party.id), "name": party.name, "phone": party.phone,
+        "address": party.address, "business_name": party.business_name,
+    }
+
+
+def search_parties(db: Session, q: str | None, page: int, page_size: int) -> dict:
+    stmt = select(KhataParty).where(KhataParty.is_active.is_(True))
+    if q and q.strip():
+        term = q.strip()
+        digits = normalize_phone(term)
+        conds = [KhataParty.name.ilike(f"%{term}%")]
+        if len(digits) >= 3:
+            conds.append(func.regexp_replace(KhataParty.phone, r"\D", "", "g").like(f"%{digits}%"))
+        stmt = stmt.where(or_(*conds))
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    rows = db.scalars(stmt.order_by(KhataParty.name).offset((page - 1) * page_size).limit(page_size))
+    return {
+        "items": [_public_party(p) for p in rows],
+        "total": int(total or 0), "page": page, "page_size": page_size,
+    }
+
+
+def create_party(db: Session, user, *, name: str, phone: str, address: str | None = None,
+                 business_name: str | None = None) -> dict:
+    perms.check(user, "Customer Search", "New Bill")
+    party = KhataParty(
+        name=require_customer_name(name), phone=require_mobile(phone),
+        address=(address or "").strip() or None,
+        business_name=(business_name or "").strip() or None,
+    )
+    db.add(party)
+    db.flush()
+    log(db, user, "saveKhataParty", party.phone)
+    return _public_party(party)
+
+
+def update_party(db: Session, user, party_id: UUID, *, name: str, phone: str,
+                 address: str | None = None, business_name: str | None = None) -> dict:
+    perms.check(user, "Customer Search", "Sales Register", "Payments")
+    party = _party(db, party_id)
+    party.name = require_customer_name(name)
+    party.phone = require_mobile(phone)
+    party.address = (address or "").strip() or None
+    party.business_name = (business_name or "").strip() or None
+    log(db, user, "saveKhataParty", party.phone)
+    return _public_party(party)
+
+
+def _qty(value) -> Decimal:
+    quantity = Decimal(str(value or 0))
+    if quantity <= 0:
+        raise Invalid("Enter job name, quantity and rate.")
+    return quantity
+
+
+def _job_amount(qty, rate) -> Decimal:
+    unit = money(rate or 0)
+    if unit < 0:
+        raise Invalid("Enter job name, quantity and rate.")
+    return money(_qty(qty) * unit)
+
+
+def add_entry(db: Session, user, party_id: UUID, body: dict) -> dict:
+    party = _party(db, party_id)
+    kind = (body.get("kind") or "").strip().upper()
+    when = body.get("date") or shop_today()
+    if kind == "JOB":
+        perms.check(user, "New Bill")
+        name = (body.get("name") or "").strip()
+        if not name:
+            raise Invalid("Enter job name, quantity and rate.")
+        qty = _qty(body.get("qty") or body.get("quantity"))
+        amount = _job_amount(qty, body.get("rate"))
+        row = KhataEntry(
+            party_id=party.id, kind="JOB", entry_date=when, name=name,
+            description=(body.get("description") or "").strip() or None,
+            quantity=qty, rate=money(body.get("rate") or 0), amount=amount, mode=None,
+            created_by_user_id=user.id,
         )
-        .options(selectinload(Document.items))
-        .order_by(Document.doc_date, Document.number)
+    elif kind == "PAYMENT":
+        perms.check(user, "Payments")
+        amount = money(body.get("amount") or 0)
+        if amount <= 0:
+            raise Invalid("Enter a payment amount.")
+        outstanding = money(statement(db, party.id, None, None)["outstanding"])
+        if amount > outstanding:
+            raise Conflict(f"Amount exceeds the outstanding of ₹{outstanding}.")
+        if outstanding <= 0:
+            raise Conflict("This account has no outstanding balance.")
+        mode = (body.get("mode") or "CASH").strip().upper()
+        if mode not in MODES:
+            raise Invalid("Select a payment mode.")
+        row = KhataEntry(
+            party_id=party.id, kind="PAYMENT", entry_date=when, name="Payment received",
+            description=(body.get("description") or body.get("notes") or "").strip() or mode,
+            quantity=None, rate=None, amount=amount, mode=mode,
+            created_by_user_id=user.id,
+        )
+    else:
+        raise Invalid("Choose a job or a payment.")
+    db.add(row)
+    db.flush()
+    log(db, user, "saveKhataEntry", party.phone, kind=kind, amount=str(row.amount))
+    return serialize_entry(row)
+
+
+def update_entry(db: Session, user, entry_id: UUID, body: dict) -> dict:
+    perms.check(user, "Edit Bill", "New Bill")
+    row = db.get(KhataEntry, entry_id)
+    if row is None:
+        raise NotFound("Khata entry not found.")
+    if row.kind != "JOB":
+        raise Invalid("Only job entries can be edited.")
+    name = (body.get("name") or "").strip()
+    if not name:
+        raise Invalid("Enter job name, quantity and rate.")
+    row.name = name
+    row.description = (body.get("description") or "").strip() or None
+    row.quantity = _qty(body.get("qty") or body.get("quantity"))
+    row.rate = money(body.get("rate") or 0)
+    row.amount = _job_amount(row.quantity, row.rate)
+    if body.get("date"):
+        row.entry_date = body["date"]
+    log(db, user, "saveKhataEntry", str(row.party_id), kind="JOB", amount=str(row.amount))
+    return serialize_entry(row)
+
+
+def serialize_entry(row: KhataEntry, *, balance: str | None = None) -> dict:
+    job = row.kind == "JOB"
+    out = {
+        "id": str(row.id), "kind": row.kind, "date": row.entry_date.isoformat(),
+        "name": row.name, "description": row.description or "",
+        "qty": str(row.quantity) if row.quantity is not None else None,
+        "rate": str(money(row.rate)) if row.rate is not None else None,
+        "udhari": str(money(row.amount)) if job else None,
+        "jama": str(money(row.amount)) if not job else None,
+        "document_id": None, "document_item_id": None, "receipt_id": None, "number": None,
+    }
+    if balance is not None:
+        out["balance"] = balance
+    return out
+
+
+def statement(db: Session, party_id: UUID, date_from: date | None, date_to: date | None) -> dict:
+    party = _party(db, party_id)
+    rows = db.scalars(
+        select(KhataEntry).where(KhataEntry.party_id == party.id)
+        .order_by(KhataEntry.entry_date, KhataEntry.kind, KhataEntry.created_at)
     ).all()
-    bill_ids = [b.id for b in bills]
-    events: list[dict] = []
-    for bill in bills:
-        for item in bill.items:
-            if item.is_removed:
-                continue
-            amount = money(item.amount) + money(item.design_charge)
-            events.append({
-                "kind": "JOB",
-                "date": bill.doc_date.isoformat(),
-                "name": item.description,
-                "description": _detail(item.material, item.finish, bill.number),
-                "qty": str(item.quantity),
-                "rate": str(money(item.rate)),
-                "udhari": str(amount),
-                "jama": None,
-                "amount": amount,
-                "document_id": str(bill.id),
-                "document_item_id": str(item.id),
-                "receipt_id": None,
-                "number": bill.number,
-            })
-    if not bill_ids:
-        return events
-    receipts = db.scalars(
-        select(Receipt).where(Receipt.document_id.in_(bill_ids)).order_by(Receipt.paid_on, Receipt.number)
-    ).all()
-    bill_no = {b.id: b.number for b in bills}
-    for r in receipts:
-        events.append({
-            "kind": "PAYMENT",
-            "date": r.paid_on.isoformat(),
-            "name": "Payment received",
-            "description": _detail(r.mode, r.reference, bill_no.get(r.document_id)),
-            "qty": None,
-            "rate": None,
-            "udhari": None,
-            "jama": str(money(r.amount)),
-            "amount": money(r.amount),
-            "document_id": str(r.document_id),
-            "document_item_id": None,
-            "receipt_id": str(r.id),
-            "number": r.number,
-        })
-    adjustments = db.scalars(
-        select(PaymentAdjustment)
-        .where(PaymentAdjustment.document_id.in_(bill_ids))
-        .order_by(PaymentAdjustment.adjusted_on, PaymentAdjustment.created_at)
-    ).all()
-    for a in adjustments:
-        events.append({
-            "kind": "REFUND",
-            "date": a.adjusted_on.isoformat(),
-            "name": "Refund",
-            "description": _detail(a.kind, a.reason, bill_no.get(a.document_id)),
-            "qty": None,
-            "rate": None,
-            "udhari": str(money(a.amount)),
-            "jama": None,
-            "amount": money(a.amount),
-            "document_id": str(a.document_id),
-            "document_item_id": None,
-            "receipt_id": str(a.receipt_id) if a.receipt_id else None,
-            "number": None,
-        })
-    events.sort(key=lambda e: (e["date"], 0 if e["kind"] == "JOB" else 1 if e["kind"] == "PAYMENT" else 2, e["number"] or ""))
-    return events
-
-
-def _signed(row: dict) -> Decimal:
-    if row["kind"] == "PAYMENT":
-        return -money(row["amount"])
-    return money(row["amount"])
-
-
-def statement(db: Session, customer_id: UUID, date_from: date | None, date_to: date | None) -> dict:
-    customer = db.get(Customer, customer_id)
-    if customer is None or not customer.is_active:
-        raise NotFound("Customer not found.")
-    all_rows = _events(db, customer.id)
     opening = money(0)
-    visible: list[dict] = []
-    for row in all_rows:
-        d = row["date"]
+    visible: list[KhataEntry] = []
+    for row in rows:
+        d = row.entry_date.isoformat()
+        signed = money(row.amount) if row.kind == "JOB" else -money(row.amount)
         if date_from and d < date_from.isoformat():
-            opening += _signed(row)
+            opening += signed
             continue
         if date_to and d > date_to.isoformat():
             continue
         visible.append(row)
     running = opening
-    out_rows = []
+    items = []
     work = money(0)
     received = money(0)
     for row in visible:
-        running += _signed(row)
-        if row["kind"] in {"JOB", "REFUND"}:
-            work += money(row["amount"])
+        signed = money(row.amount) if row.kind == "JOB" else -money(row.amount)
+        running += signed
+        if row.kind == "JOB":
+            work += money(row.amount)
         else:
-            received += money(row["amount"])
-        out_rows.append({**{k: v for k, v in row.items() if k != "amount"}, "balance": str(money(running))})
-    lifetime_work = sum((_signed(r) for r in all_rows if r["kind"] != "PAYMENT"), money(0))
-    lifetime_paid = sum((money(r["amount"]) for r in all_rows if r["kind"] == "PAYMENT"), money(0))
-    outstanding = money(lifetime_work - lifetime_paid)
-    jobs = sorted({r["name"] for r in all_rows if r["kind"] == "JOB"})
+            received += money(row.amount)
+        items.append(serialize_entry(row, balance=str(money(running))))
+    lifetime_work = sum((money(r.amount) for r in rows if r.kind == "JOB"), money(0))
+    lifetime_paid = sum((money(r.amount) for r in rows if r.kind == "PAYMENT"), money(0))
+    jobs = sorted({r.name for r in rows if r.kind == "JOB"})
     return {
-        "customer": {
-            "id": str(customer.id),
-            "name": customer.name,
-            "phone": customer.phone,
-            "address": customer.address,
-            "business_name": customer.business_name,
-        },
+        "customer": _public_party(party),
         "total_work": str(money(lifetime_work)),
         "total_received": str(money(lifetime_paid)),
-        "outstanding": str(outstanding),
+        "outstanding": str(money(lifetime_work - lifetime_paid)),
         "opening": str(opening),
         "period_work": str(work),
         "period_received": str(received),
@@ -155,7 +211,7 @@ def statement(db: Session, customer_id: UUID, date_from: date | None, date_to: d
         "date_from": date_from.isoformat() if date_from else None,
         "date_to": date_to.isoformat() if date_to else None,
         "job_names": jobs,
-        "items": out_rows,
+        "items": items,
     }
 
 
@@ -170,47 +226,3 @@ def share_text(db: Session, data: dict) -> str:
         f"Closing ₹{data['closing']}. Thank you."
     )
 
-
-def receive(db: Session, user, customer_id: UUID, amount, mode: str, *,
-            paid_on: date | None = None, notes: str | None = None) -> list[dict]:
-    perms.check(user, "Payments")
-    customer = db.get(Customer, customer_id)
-    if customer is None or not customer.is_active:
-        raise NotFound("Customer not found.")
-    remaining = money(amount)
-    if remaining <= 0:
-        raise Invalid("Amount must be greater than zero.")
-    bills = db.scalars(
-        select(Document)
-        .where(
-            Document.customer_id == customer.id,
-            Document.doc_type == "BILL",
-            Document.status == "ACTIVE",
-        )
-        .order_by(Document.doc_date, Document.number)
-        .with_for_update()
-    ).all()
-    due_rows: list[tuple[Document, Decimal]] = []
-    total_due = money(0)
-    for doc in bills:
-        due = docs.balance(db, doc)
-        if due > 0:
-            due_rows.append((doc, due))
-            total_due += due
-    if remaining > total_due:
-        raise Conflict(f"Amount exceeds the outstanding of ₹{total_due}.")
-    if total_due <= 0:
-        raise Conflict("This account has no outstanding balance.")
-    created = []
-    left = remaining
-    for doc, due in due_rows:
-        if left <= 0:
-            break
-        take = min(left, due)
-        receipt = pay.add_receipt(
-            db, user, doc, take, mode, paid_on=paid_on, notes=notes, skip_perm=True,
-        )
-        created.append({**pay.serialize(receipt), "bill_number": doc.number})
-        left -= take
-    log(db, user, "addPayment", customer.phone, khata=True, amount=remaining)
-    return created

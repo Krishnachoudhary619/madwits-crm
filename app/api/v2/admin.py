@@ -2,6 +2,7 @@
 
 
 from datetime import UTC, date, datetime
+from datetime import date as Date  # field named date shadows datetime.date
 from decimal import Decimal
 from uuid import UUID
 
@@ -428,13 +429,6 @@ class CustomerIn(Body):
     address: str | None = None
 
 
-class KhataReceiptIn(Body):
-    amount: Decimal
-    mode: str
-    paid_on: date | None = None
-    notes: str | None = None
-
-
 @router.post("/customers", status_code=201)
 def create_customer(body: CustomerIn, db: Session = Depends(get_db),
                     user: User = Depends(get_current_user)):
@@ -447,31 +441,80 @@ def create_customer(body: CustomerIn, db: Session = Depends(get_db),
     return {"id": str(customer.id), "name": customer.name, "phone": customer.phone, "address": customer.address}
 
 
-@router.get("/customers/{customer_id}/khata")
-def customer_khata(customer_id: UUID, date_from: date | None = None, date_to: date | None = None,
-                   db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    perms.check(user, "Customer Search", "Sales Register", "Payments")
-    return khata_svc.statement(db, customer_id, date_from, date_to)
+class KhataPartyIn(Body):
+    name: str
+    phone: str
+    address: str | None = None
+    business_name: str | None = None
 
 
-@router.get("/customers/{customer_id}/khata/share-text")
-def customer_khata_share_text(customer_id: UUID, date_from: date | None = None,
-                              date_to: date | None = None, db: Session = Depends(get_db),
-                              user: User = Depends(get_current_user)):
+class KhataEntryIn(Body):
+    kind: str = ""
+    date: Date | None = None
+    name: str | None = None
+    description: str | None = None
+    qty: Decimal | None = None
+    quantity: Decimal | None = None
+    rate: Decimal | None = None
+    amount: Decimal | None = None
+    mode: str | None = None
+    notes: str | None = None
+
+
+@router.get("/khata/parties")
+def list_khata_parties(q: str | None = None, p: Page = Depends(), db: Session = Depends(get_db),
+                       user: User = Depends(get_current_user)):
     perms.check(user, "Customer Search", "Sales Register", "Payments")
-    data = khata_svc.statement(db, customer_id, date_from, date_to)
+    return khata_svc.search_parties(db, q, p.page, p.page_size)
+
+
+@router.post("/khata/parties", status_code=201)
+def create_khata_party(body: KhataPartyIn, db: Session = Depends(get_db),
+                       user: User = Depends(get_current_user)):
+    out = khata_svc.create_party(db, user, **body.model_dump())
+    db.commit()
+    return out
+
+
+@router.patch("/khata/parties/{party_id}")
+def patch_khata_party(party_id: UUID, body: KhataPartyIn, db: Session = Depends(get_db),
+                      user: User = Depends(get_current_user)):
+    out = khata_svc.update_party(db, user, party_id, **body.model_dump())
+    db.commit()
+    return out
+
+
+@router.get("/khata/parties/{party_id}")
+def khata_statement(party_id: UUID, date_from: date | None = None, date_to: date | None = None,
+                    db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    perms.check(user, "Customer Search", "Sales Register", "Payments")
+    return khata_svc.statement(db, party_id, date_from, date_to)
+
+
+@router.get("/khata/parties/{party_id}/share-text")
+def khata_share_text(party_id: UUID, date_from: date | None = None, date_to: date | None = None,
+                     db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    perms.check(user, "Customer Search", "Sales Register", "Payments")
+    data = khata_svc.statement(db, party_id, date_from, date_to)
     log(db, user, "shareWhatsApp", data["customer"]["phone"], kind="khata")
     db.commit()
     return {"text": khata_svc.share_text(db, data), "phone": data["customer"]["phone"]}
 
 
-@router.post("/customers/{customer_id}/khata-receipt", status_code=201)
-def customer_khata_receipt(customer_id: UUID, body: KhataReceiptIn, db: Session = Depends(get_db),
-                           user: User = Depends(get_current_user)):
-    created = khata_svc.receive(db, user, customer_id, body.amount, body.mode,
-                                paid_on=body.paid_on, notes=body.notes)
+@router.post("/khata/parties/{party_id}/entries", status_code=201)
+def add_khata_entry(party_id: UUID, body: KhataEntryIn, db: Session = Depends(get_db),
+                    user: User = Depends(get_current_user)):
+    out = khata_svc.add_entry(db, user, party_id, body.model_dump())
     db.commit()
-    return {"receipts": created, "outstanding": khata_svc.statement(db, customer_id, None, None)["outstanding"]}
+    return out
+
+
+@router.patch("/khata/entries/{entry_id}")
+def patch_khata_entry(entry_id: UUID, body: KhataEntryIn, db: Session = Depends(get_db),
+                      user: User = Depends(get_current_user)):
+    out = khata_svc.update_entry(db, user, entry_id, body.model_dump())
+    db.commit()
+    return out
 
 
 @router.put("/customers/{customer_id}/credit-limit")

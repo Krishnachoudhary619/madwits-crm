@@ -110,7 +110,7 @@ function PrintKhata({ id }: { id: string }) {
   const dateTo = params.get("to") || "";
   const shareMode = params.get("share") === "1";
   const { data, error } = useLoad(() => Promise.all([
-    get<Khata>(`/customers/${id}/khata`, { date_from: dateFrom, date_to: dateTo }),
+    get<Khata>(`/khata/parties/${id}`, { date_from: dateFrom, date_to: dateTo }),
     get<Record<string, string>>("/settings"),
   ]), [id, dateFrom, dateTo]);
   const [shareErr, setShareErr] = useState("");
@@ -122,7 +122,7 @@ function PrintKhata({ id }: { id: string }) {
     if (!khata) return;
     setShareErr("");
     try {
-      const share = await get<{ text: string; phone: string }>(`/customers/${id}/khata/share-text`, {
+      const share = await get<{ text: string; phone: string }>(`/khata/parties/${id}/share-text`, {
         date_from: dateFrom, date_to: dateTo,
       });
       await sharePrintRoot({

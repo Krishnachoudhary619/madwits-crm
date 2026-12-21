@@ -32,6 +32,7 @@ Recorded 06 Dec 2026. These override the corresponding rows in `docs/01` and `do
 | C7 | **WhatsApp stays a `wa.me` deep link**, as in his build. No automated sending | Keeps us inside `docs/01` §13. The share action produces the PDF and the pre-filled text together |
 | C8 | **No tax model.** "All prices are exclusive of GST" remains a printed note only | See the risk note below |
 | — | **Parallel run.** Both systems run side by side for an agreed period, with repeatable imports, before cutover | Phase K must be re-runnable and must reconcile totals against the sheet on every run, not once |
+| — | **Vyapari Khata is a private ledger.** Large trade accounts live in `khata_parties` / `khata_entries` and must not appear on Sales Register, Payments, production or regular customer bills. Regular bills keep a single outstanding. | Shop request 21 Dec 2026. Overrides the earlier “khata is a view over bills” approach in `docs/04` §10.12 |
 
 **Risk accepted on C8.** Tax is not a field we can add cheaply later: rate and amount belong on the line, the document total is derived from them, and every stored total and every printed invoice would have to be recomputed and reissued. If GST registration ever becomes necessary, the document layer is rebuilt and historical invoices stay untaxed. Phase B will leave the line and document tables shaped so a tax column can be added without moving existing data, but no tax logic, no GSTIN and no tax display will be built.
 

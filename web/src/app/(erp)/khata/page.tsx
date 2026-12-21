@@ -38,11 +38,11 @@ export default function KhataPage() {
   const dateFrom = period === "all" ? "" : from;
   const dateTo = period === "all" ? "" : to;
   const matches = useLoad(
-    () => (q.trim().length >= 2 ? get<Paged<Customer>>("/customers", { q, page_size: 20 }) : Promise.resolve(null)),
+    () => (q.trim().length >= 2 ? get<Paged<Customer>>("/khata/parties", { q, page_size: 20 }) : Promise.resolve(null)),
     [q],
   );
   const khata = useLoad(
-    () => (selected ? get<Khata>(`/customers/${selected}/khata`, { date_from: dateFrom, date_to: dateTo }) : Promise.resolve(null)),
+    () => (selected ? get<Khata>(`/khata/parties/${selected}`, { date_from: dateFrom, date_to: dateTo }) : Promise.resolve(null)),
     [selected, dateFrom, dateTo],
   );
   const k = khata.data;
@@ -73,15 +73,11 @@ export default function KhataPage() {
     setForm({ date: today, job: "", desc: "", qty: "1", rate: "", payment: next === "payment" && outstanding > 0 ? String(outstanding) : "", mode: "CASH" });
   }
 
-  async function lookupRate(name: string) {
-    if (!selected || name.trim().length < 2) { setRateHint(""); return; }
-    try {
-      const r = await post<{ matches: { rate: string; doc_date: string; exact: boolean }[] }>("/pricing/history", {
-        description: name.trim(), customer_id: selected,
-      });
-      const last = r.matches[0];
-      setRateHint(last ? `Last rate: ${rs(last.rate)} on ${last.doc_date.split("-").reverse().join("/")}` : "");
-    } catch { setRateHint(""); }
+  function lookupRate(name: string) {
+    const needle = name.trim().toLowerCase();
+    if (needle.length < 2) { setRateHint(""); return; }
+    const last = [...(k?.items ?? [])].reverse().find((row) => row.kind === "JOB" && row.name.toLowerCase() === needle && row.rate);
+    setRateHint(last ? `Last rate: ${rs(last.rate)} on ${last.date.split("-").reverse().join("/")}` : "");
   }
 
   async function saveEntry() {
@@ -90,28 +86,17 @@ export default function KhataPage() {
     try {
       if (tab === "job") {
         if (!form.job.trim() || amount <= 0) throw new Error("Enter job name, quantity and rate.");
-        const line = {
-          description: form.job.trim(), material: form.desc.trim() || null, quantity: form.qty || "1",
-          rate: form.rate || "0", unit: "inch", rate_type: "PIECE", needs_design: true,
+        const payload = {
+          kind: "JOB", date: form.date, name: form.job.trim(), description: form.desc.trim() || null,
+          qty: form.qty || "1", rate: form.rate || "0",
         };
-        if (editId) {
-          const doc = await get<{ id: string; items: { id: string; description: string; quantity: string; rate: string; material: string | null; finish: string | null; size_text: string | null; width: string | null; height: string | null; unit: string; rate_type: string; discount: string; design_charge: string; needs_design: boolean; target_department_id: string | null }[] }>(`/documents/${editId}`);
-          const items = (doc.items ?? []).map((i) => (
-            i.description === form.job.trim() || (doc.items?.length === 1)
-              ? { ...i, ...line, id: i.id }
-              : i
-          ));
-          await post(`/documents/${editId}/revisions`, { reason: "Khata correction", items });
-        } else {
-          await post("/documents", {
-            doc_type: "BILL", customer_id: k.customer.id, customer_name: k.customer.name,
-            phone: k.customer.phone, doc_date: form.date, items: [line],
-          });
-        }
+        if (editId) await post(`/khata/entries/${editId}`, payload, "PATCH");
+        else await post(`/khata/parties/${k.customer.id}/entries`, payload);
       } else {
         if (amount <= 0) throw new Error("Enter a payment amount.");
-        await post(`/customers/${k.customer.id}/khata-receipt`, {
-          amount: String(amount), mode: form.mode, paid_on: form.date, notes: form.desc.trim() || null,
+        await post(`/khata/parties/${k.customer.id}/entries`, {
+          kind: "PAYMENT", date: form.date, amount: String(amount), mode: form.mode,
+          description: form.desc.trim() || null,
         });
       }
       clearForm(tab);
@@ -125,10 +110,10 @@ export default function KhataPage() {
   function loadRow(row: KhataRow, mode: "edit" | "repeat") {
     if (row.kind === "JOB") {
       setTab("job");
-      setEditId(mode === "edit" ? row.document_id : null);
+      setEditId(mode === "edit" ? row.id : null);
       setForm({
         date: mode === "edit" ? row.date : today,
-        job: row.name, desc: row.description.replace(/\s*·\s*[A-Z]{2,}.*$/, ""),
+        job: row.name, desc: row.description,
         qty: row.qty ?? "1", rate: row.rate ? String(Number(row.rate)) : "", payment: "", mode: "CASH",
       });
     } else {
@@ -143,11 +128,11 @@ export default function KhataPage() {
     try {
       const invalid = customerIdentityError(newbie.name, newbie.phone);
       if (invalid) throw new Error(invalid);
-      const c = await post<Customer>("/customers", { name: newbie.name.trim(), phone: newbie.phone.trim() });
+      const c = await post<Customer>("/khata/parties", { name: newbie.name.trim(), phone: newbie.phone.trim() });
       setNewOpen(false);
       setNewbie({ name: "", phone: "" });
       pick(c);
-      setMsg({ error: "", ok: "Customer saved." });
+      setMsg({ error: "", ok: "Vyapari saved." });
     } catch (e) {
       setMsg({ error: errorMessage(e), ok: "" });
     }
@@ -169,17 +154,17 @@ export default function KhataPage() {
         <div className="row">
           <h2 style={{ margin: 0 }}>Vyapari Khata Book</h2>
           {can(me, "New Bill") && (
-            <button className="secondary small" type="button" style={{ marginLeft: "auto" }} onClick={() => setNewOpen(true)}>+ New Customer</button>
+            <button className="secondary small" type="button" style={{ marginLeft: "auto" }} onClick={() => setNewOpen(true)}>+ New Vyapari</button>
           )}
         </div>
-        <p className="muted">Search a customer, see work vs received, add a job or payment, then share the statement.</p>
-        <Field label="Customer name or mobile number">
+        <p className="muted">This book is only for large vyapari accounts. Entries here do not appear on Sales Register, Payments or regular customer bills.</p>
+        <Field label="Vyapari name or mobile number">
           <input value={q} onChange={(e) => { setQ(e.target.value); setSelected(null); }} placeholder="Type name or mobile" autoComplete="off" />
         </Field>
         {!selected && (
           <Table
-            empty={q.trim().length < 2 ? "Type at least 2 characters." : "No match. Add a new customer if needed."}
-            head={["Customer", "Mobile", ""]}
+            empty={q.trim().length < 2 ? "Type at least 2 characters." : "No match. Add a new vyapari if needed."}
+            head={["Vyapari", "Mobile", ""]}
             rows={(matches.data?.items ?? []).map((c) => [c.name, c.phone,
               <button key={c.id} className="small" type="button" onClick={() => pick(c)}>Open khata</button>])}
           />
@@ -209,9 +194,15 @@ export default function KhataPage() {
           </section>
 
           <section>
-            <h3 style={{ marginTop: 0 }}>Customer details</h3>
-            <p className="muted">Update name or mobile here. Reprint the bill afterwards if the invoice name must change.</p>
-            <CustomerEdit customer={k.customer} onSaved={() => void khata.reload()} />
+            <h3 style={{ marginTop: 0 }}>Vyapari details</h3>
+            <p className="muted">Name and mobile live only on this khata. Reprint the statement if they must change.</p>
+            <CustomerEdit
+              customer={k.customer}
+              path={`/khata/parties/${k.customer.id}`}
+              okMessage="Vyapari saved. Reprint the statement if the name must change."
+              saveLabel="Save vyapari"
+              onSaved={() => void khata.reload()}
+            />
           </section>
 
           <section>
@@ -227,7 +218,7 @@ export default function KhataPage() {
               {tab === "job" ? (
                 <>
                   <Field label="Job name">
-                    <input list="khata-jobs" value={form.job} onChange={(e) => { setForm({ ...form, job: e.target.value }); void lookupRate(e.target.value); }} placeholder="e.g. Flex Printing" />
+                    <input list="khata-jobs" value={form.job} onChange={(e) => { setForm({ ...form, job: e.target.value }); lookupRate(e.target.value); }} placeholder="e.g. Flex Printing" />
                     <datalist id="khata-jobs">{jobOptions.map((n) => <option key={n} value={n} />)}</datalist>
                   </Field>
                   <Field label="Description (optional)"><input value={form.desc} onChange={(e) => setForm({ ...form, desc: e.target.value })} placeholder="Cutting, lamination, size…" /></Field>
@@ -281,10 +272,8 @@ export default function KhataPage() {
                 row.jama ? rs(row.jama) : "—",
                 rs(row.balance),
                 <div className="row" key={`a${i}`}>
-                  {row.document_id && <Link className="btn small secondary" href={`/documents/${row.document_id}`}>Open</Link>}
                   {row.kind === "JOB" && can(me, "Edit Bill") && <button className="small secondary" type="button" onClick={() => loadRow(row, "edit")}>Edit</button>}
                   {row.kind === "JOB" && can(me, "New Bill") && <button className="small secondary" type="button" onClick={() => loadRow(row, "repeat")}>Repeat</button>}
-                  {row.receipt_id && <Link className="btn small secondary" href={`/print/receipt/${row.receipt_id}`}>Receipt</Link>}
                 </div>,
               ])}
             />
@@ -293,12 +282,12 @@ export default function KhataPage() {
       )}
 
       {newOpen && (
-        <Modal title="New customer / vyapari" onClose={() => { setNewOpen(false); setMsg({ error: "", ok: "" }); }}>
+        <Modal title="New vyapari" onClose={() => { setNewOpen(false); setMsg({ error: "", ok: "" }); }}>
           <form onSubmit={(e) => { e.preventDefault(); void addCustomer(); }}>
             <Field label="Name"><input required maxLength={200} value={newbie.name} onChange={(e) => setNewbie({ ...newbie, name: e.target.value })} /></Field>
             <Field label="Mobile number"><input type="tel" inputMode="numeric" required maxLength={15} value={newbie.phone} onChange={(e) => setNewbie({ ...newbie, phone: e.target.value })} /></Field>
             <Msg error={msg.error} />
-            <button type="submit" style={{ marginTop: 10 }}>Save customer</button>
+            <button type="submit" style={{ marginTop: 10 }}>Save vyapari</button>
           </form>
         </Modal>
       )}

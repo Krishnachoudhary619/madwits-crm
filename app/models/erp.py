@@ -83,6 +83,7 @@ ENQUIRY_STATUSES = (
 )
 ADJUSTMENT_KINDS = ("REFUND", "DUPLICATE_ENTRY")
 TRADER_WORK_STATUSES = ("UNBILLED", "RATE_PENDING", "BILLED")
+KHATA_ENTRY_KINDS = ("JOB", "PAYMENT")
 
 
 def _in(column: str, values: tuple[str, ...], name: str) -> CheckConstraint:
@@ -471,6 +472,45 @@ class TraderWork(Base):
     created_at: Mapped[datetime] = _created()
 
     trader = relationship("Trader")
+
+
+class KhataParty(Base):
+    """Vyapari account. Isolated from CRM customers and bills."""
+    __tablename__ = "khata_parties"
+    __table_args__ = (
+        Index("ix_khata_parties_name", "name"),
+        Index("ix_khata_parties_phone", "phone"),
+    )
+    id: Mapped[uuid.UUID] = _pk()
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    phone: Mapped[str] = mapped_column(String(40), nullable=False)
+    business_name: Mapped[str | None] = mapped_column(String(200))
+    address: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = _active()
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+
+class KhataEntry(Base):
+    """Job (udhari) or payment (jama) on a vyapari khata. Never a bill or receipt."""
+    __tablename__ = "khata_entries"
+    __table_args__ = (
+        _in("kind", KHATA_ENTRY_KINDS, "ck_khata_entries_kind"),
+        Index("ix_khata_entries_party_date", "party_id", "entry_date"),
+    )
+    id: Mapped[uuid.UUID] = _pk()
+    party_id: Mapped[uuid.UUID] = _fk("khata_parties.id")
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    entry_date: Mapped[date] = mapped_column(Date, nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    rate: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
+    amount: Mapped[Decimal] = _money(default=None)
+    mode: Mapped[str | None] = mapped_column(String(24))
+    created_by_user_id: Mapped[uuid.UUID] = _fk("users.id")
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
 
 
 class ActivityLog(Base):

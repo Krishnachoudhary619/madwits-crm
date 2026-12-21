@@ -1,5 +1,6 @@
 export type KhataRow = {
-  kind: "JOB" | "PAYMENT" | "REFUND";
+  id: string;
+  kind: "JOB" | "PAYMENT";
   date: string;
   name: string;
   description: string;

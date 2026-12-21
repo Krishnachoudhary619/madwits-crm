@@ -52,7 +52,7 @@ export function khataPrintUrl(customerId: string, dateFrom: string, dateTo: stri
 
 export async function shareKhataOnWhatsApp(customerId: string, dateFrom: string, dateTo: string): Promise<void> {
   openPrintTab(khataPrintUrl(customerId, dateFrom, dateTo, true));
-  await get<{ text: string; phone: string }>(`/customers/${customerId}/khata/share-text`, {
+  await get<{ text: string; phone: string }>(`/khata/parties/${customerId}/share-text`, {
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
   });

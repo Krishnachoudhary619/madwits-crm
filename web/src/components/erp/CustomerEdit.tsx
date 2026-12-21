@@ -19,9 +19,15 @@ export function customerEditHref(id: string) {
 export function CustomerEdit({
   customer,
   onSaved,
+  path,
+  okMessage = "Customer saved. Reprint the invoice to use the updated name.",
+  saveLabel = "Save customer",
 }: {
   customer: CustomerDetails;
   onSaved?: (next: CustomerDetails) => void;
+  path?: string;
+  okMessage?: string;
+  saveLabel?: string;
 }) {
   const [form, setForm] = useState({
     name: customer.name,
@@ -46,13 +52,13 @@ export function CustomerEdit({
     try {
       const invalid = customerIdentityError(form.name, form.phone);
       if (invalid) throw new Error(invalid);
-      const saved = await post<CustomerDetails>(`/customers/${customer.id}`, {
+      const saved = await post<CustomerDetails>(path ?? `/customers/${customer.id}`, {
         name: form.name.trim(),
         phone: form.phone.trim(),
         business_name: form.business_name.trim() || null,
         address: form.address.trim() || null,
       }, "PATCH");
-      setMsg({ error: "", ok: "Customer saved. Reprint the invoice to use the updated name." });
+      setMsg({ error: "", ok: okMessage });
       onSaved?.(saved);
     } catch (e) {
       setMsg({ error: errorMessage(e), ok: "" });
@@ -68,7 +74,7 @@ export function CustomerEdit({
       </div>
       <Field label="Address (optional)"><input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
       <Msg {...msg} />
-      <button type="button" style={{ marginTop: 8 }} onClick={() => void save()}>Save customer</button>
+      <button type="button" style={{ marginTop: 8 }} onClick={() => void save()}>{saveLabel}</button>
     </>
   );
 }

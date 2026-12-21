@@ -295,16 +295,18 @@ Backup records are stored in S3 and on a Docker volume. They are not stored in t
 
 Download never returns a permanent S3 URL or AWS credentials. The HTML page is `noindex` and rate-limited.
 
-### 10.12 Vyapari khata (customer account book)
+### 10.12 Vyapari khata (isolated trade book)
 
-Built from existing active bills (udhari) and receipts (jama). It does not create a second ledger or a second outstanding balance.
+Large vyapari accounts live only in this book. `khata_parties` and `khata_entries` are not customers, bills, jobs or receipts. Khata rows must not appear on Sales Register, Payments, production or Customer Search. Regular bills keep a single outstanding on `documents`/`receipts`.
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| `GET` | `/customers/{id}/khata?date_from&date_to` — opening, period work/received, closing, running-balance rows | `Customer Search` / `Sales Register` / `Payments` |
-| `GET` | `/customers/{id}/khata/share-text` — WhatsApp body; PDF is the print page | same |
-| `POST` | `/customers/{id}/khata-receipt` — applies a receipt FIFO to the oldest outstanding bills via existing `add_receipt` | `Payments` |
-| `POST` | `/customers` — create/reuse a customer; name required; mobile must be a 10-digit number (0/91 prefix allowed) | `Customer Search` / `New Bill` |
-| `PATCH` | `/customers/{id}` — name, phone, address, business_name. Invoice print reads the live customer name. | `Customer Search` / `Sales Register` / `Payments` |
+| `GET` | `/khata/parties?q=` — search vyapari by name or mobile | `Customer Search` / `Sales Register` / `Payments` |
+| `POST` | `/khata/parties` — create a vyapari; same name and 10-digit mobile rules as customers | `Customer Search` / `New Bill` |
+| `PATCH` | `/khata/parties/{id}` — name, phone, address, business_name | `Customer Search` / `Sales Register` / `Payments` |
+| `GET` | `/khata/parties/{id}?date_from&date_to` — opening, period work/received, closing, running-balance rows | same as search |
+| `GET` | `/khata/parties/{id}/share-text` — WhatsApp body; PDF is the print page | same as search |
+| `POST` | `/khata/parties/{id}/entries` — `kind=JOB` (udhari) or `kind=PAYMENT` (jama) | jobs: `New Bill`; payments: `Payments` |
+| `PATCH` | `/khata/entries/{id}` — edit a job entry only | `Edit Bill` / `New Bill` |
 
-Job rows on the Khata screen are saved with `POST /documents`. Edits use `POST /documents/{id}/revisions`. Print/share uses `/print/khata/{id}` and the same html2pdf + `navigator.share` path as bills and receipts. Statement generation does not post a sale or mark the account paid. Overpayment is rejected (same rule as bill receipts).
+Print/share uses `/print/khata/{id}` and the same html2pdf + `navigator.share` path as bills and receipts. Overpayment is rejected (`409`). Regular customer create/patch stay on `/customers`.
