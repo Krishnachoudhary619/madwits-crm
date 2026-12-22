@@ -3,14 +3,16 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { CustomerEdit } from "@/components/erp/CustomerEdit";
-import { Field, Modal, Msg, Table } from "@/components/erp/kit";
+import { Field, Modal, Msg, Pager, Table } from "@/components/erp/kit";
 import { can, useMe } from "@/components/erp/Shell";
 import { khataPrintUrl, shareKhataOnWhatsApp } from "@/lib/documentShare";
 import { customerIdentityError, errorMessage, get, MODES, modeLabel, post, rs, todayISO, useLoad, type Paged } from "@/lib/erp";
 import type { Khata, KhataRow } from "@/lib/khata";
 
 type Customer = { id: string; name: string; phone: string; address: string | null };
+type KhataParty = Customer & { total_work: string; total_received: string; outstanding: string };
 type Tab = "job" | "payment";
+const PAGE_SIZE = 20;
 
 function monthBounds(day: string) {
   const [y, m] = day.split("-");
@@ -23,6 +25,8 @@ export default function KhataPage() {
   const today = todayISO();
   const month = monthBounds(today);
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState("outstanding");
   const [selected, setSelected] = useState<string | null>(null);
   const [period, setPeriod] = useState<"all" | "month" | "custom">("all");
   const [from, setFrom] = useState("");
@@ -38,14 +42,14 @@ export default function KhataPage() {
   const dateFrom = period === "all" ? "" : from;
   const dateTo = period === "all" ? "" : to;
   const matches = useLoad(
-    () => (q.trim().length >= 2 ? get<Paged<Customer>>("/khata/parties", { q, page_size: 20 }) : Promise.resolve(null)),
-    [q],
+    () => get<Paged<KhataParty>>("/khata/parties", { q, page, page_size: PAGE_SIZE, date_from: dateFrom, date_to: dateTo, sort }),
+    [q, page, dateFrom, dateTo, sort],
   );
   const khata = useLoad(
     () => (selected ? get<Khata>(`/khata/parties/${selected}`, { date_from: dateFrom, date_to: dateTo }) : Promise.resolve(null)),
     [selected, dateFrom, dateTo],
   );
-  const k = khata.data;
+  const k = selected ? khata.data : null;
   const outstanding = Number(k?.outstanding || 0);
   const amount = tab === "job"
     ? Math.round((Number(form.qty || 0) * Number(form.rate || 0)) * 100) / 100
@@ -61,7 +65,12 @@ export default function KhataPage() {
 
   function pick(c: Customer) {
     setSelected(c.id);
-    setQ(`${c.name} · ${c.phone}`);
+    setMsg({ error: "", ok: "" });
+    clearForm();
+  }
+
+  function backToList() {
+    setSelected(null);
     setMsg({ error: "", ok: "" });
     clearForm();
   }
@@ -101,7 +110,7 @@ export default function KhataPage() {
       }
       clearForm(tab);
       setMsg({ error: "", ok: "Saved." });
-      await khata.reload();
+      await Promise.all([khata.reload(), matches.reload()]);
     } catch (e) {
       setMsg({ error: errorMessage(e), ok: "" });
     }
@@ -133,6 +142,7 @@ export default function KhataPage() {
       setNewbie({ name: "", phone: "" });
       pick(c);
       setMsg({ error: "", ok: "Vyapari saved." });
+      await matches.reload();
     } catch (e) {
       setMsg({ error: errorMessage(e), ok: "" });
     }
@@ -153,21 +163,45 @@ export default function KhataPage() {
       <section>
         <div className="row">
           <h2 style={{ margin: 0 }}>Vyapari Khata Book</h2>
+          {selected && <button className="small secondary" type="button" onClick={backToList}>← All vyapari</button>}
           {can(me, "New Bill") && (
             <button className="secondary small" type="button" style={{ marginLeft: "auto" }} onClick={() => setNewOpen(true)}>+ New Vyapari</button>
           )}
         </div>
         <p className="muted">This book is only for large vyapari accounts. Entries here do not appear on Sales Register, Payments or regular customer bills.</p>
-        <Field label="Vyapari name or mobile number">
-          <input value={q} onChange={(e) => { setQ(e.target.value); setSelected(null); }} placeholder="Type name or mobile" autoComplete="off" />
-        </Field>
         {!selected && (
-          <Table
-            empty={q.trim().length < 2 ? "Type at least 2 characters." : "No match. Add a new vyapari if needed."}
-            head={["Vyapari", "Mobile", ""]}
-            rows={(matches.data?.items ?? []).map((c) => [c.name, c.phone,
-              <button key={c.id} className="small" type="button" onClick={() => pick(c)}>Open khata</button>])}
-          />
+          <>
+            <div className="row">
+              <Field label="Search name or mobile">
+                <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Optional" autoComplete="off" />
+              </Field>
+              <Field label="Period">
+                <select value={period} onChange={(e) => { setPeriodMode(e.target.value as "all" | "month" | "custom"); setPage(1); }}>
+                  <option value="all">All history</option>
+                  <option value="month">Current month</option>
+                  <option value="custom">Custom dates</option>
+                </select>
+              </Field>
+              <Field label="From"><input type="date" value={from} onChange={(e) => { setPeriod("custom"); setFrom(e.target.value); setPage(1); }} /></Field>
+              <Field label="To"><input type="date" value={to} onChange={(e) => { setPeriod("custom"); setTo(e.target.value); setPage(1); }} /></Field>
+              <Field label="Sort by">
+                <select value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }}>
+                  <option value="outstanding">Pending (high first)</option>
+                  <option value="received">Received (high first)</option>
+                  <option value="work">Work (high first)</option>
+                  <option value="name">Name</option>
+                </select>
+              </Field>
+            </div>
+            <Msg error={matches.error} />
+            <Table
+              empty="No vyapari yet. Add one to start a khata."
+              head={["Vyapari", "Mobile", "Pending", "Received", ""]}
+              rows={(matches.data?.items ?? []).map((c) => [c.name, c.phone, rs(c.outstanding), rs(c.total_received),
+                <button key={c.id} className="small" type="button" onClick={() => pick(c)}>Open khata</button>])}
+            />
+            {matches.data && <Pager page={page} total={matches.data.total} size={matches.data.page_size} onPage={setPage} />}
+          </>
         )}
       </section>
 
@@ -201,7 +235,7 @@ export default function KhataPage() {
               path={`/khata/parties/${k.customer.id}`}
               okMessage="Vyapari saved. Reprint the statement if the name must change."
               saveLabel="Save vyapari"
-              onSaved={() => void khata.reload()}
+              onSaved={() => { void khata.reload(); void matches.reload(); }}
             />
           </section>
 

@@ -462,10 +462,11 @@ class KhataEntryIn(Body):
 
 
 @router.get("/khata/parties")
-def list_khata_parties(q: str | None = None, p: Page = Depends(), db: Session = Depends(get_db),
+def list_khata_parties(q: str | None = None, date_from: date | None = None, date_to: date | None = None,
+                       sort: str | None = None, p: Page = Depends(), db: Session = Depends(get_db),
                        user: User = Depends(get_current_user)):
     perms.check(user, "Customer Search", "Sales Register", "Payments")
-    return khata_svc.search_parties(db, q, p.page, p.page_size)
+    return khata_svc.search_parties(db, q, p.page, p.page_size, date_from, date_to, sort)
 
 
 @router.post("/khata/parties", status_code=201)

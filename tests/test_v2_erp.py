@@ -199,6 +199,23 @@ def test_khata_is_isolated_from_bills(api_client, schema_engine, owner):
     after = api_client.get(f"{V2}/khata/parties/{pid}", headers=owner).json()
     assert Decimal(after["outstanding"]) == Decimal("1300.00")
     assert Decimal(after["total_received"]) == Decimal("800.00")
+    listed = api_client.get(f"{V2}/khata/parties", headers=owner).json()
+    row = next(item for item in listed["items"] if item["id"] == pid)
+    assert Decimal(row["total_work"]) == Decimal("2100.00")
+    assert Decimal(row["total_received"]) == Decimal("800.00")
+    assert Decimal(row["outstanding"]) == Decimal("1300.00")
+    assert listed["items"][0]["id"] == pid
+    quiet = api_client.post(f"{V2}/khata/parties", headers=owner, json={"name": "Zero Balance Vyapari", "phone": "9000011123"})
+    assert quiet.status_code == 201, quiet.text
+    ranked = api_client.get(f"{V2}/khata/parties", headers=owner, params={"sort": "outstanding"}).json()["items"]
+    assert ranked[0]["id"] == pid
+    by_name = api_client.get(f"{V2}/khata/parties", headers=owner, params={"sort": "name"}).json()["items"]
+    assert [item["name"] for item in by_name] == sorted(item["name"] for item in by_name)
+    outside = api_client.get(f"{V2}/khata/parties", headers=owner,
+                             params={"date_from": "2000-01-01", "date_to": "2000-01-02"}).json()
+    stale = next(item for item in outside["items"] if item["id"] == pid)
+    assert Decimal(stale["outstanding"]) == Decimal("0.00")
+    assert Decimal(stale["total_received"]) == Decimal("0.00")
     payments = api_client.get(f"{V2}/payments", headers=owner).json()["items"]
     assert all(row.get("bill_number") != "Khata Only Flex" for row in payments)
     over = api_client.post(f"{V2}/khata/parties/{pid}/entries", headers=owner,

@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.erp import KhataEntry, KhataParty
@@ -29,8 +29,34 @@ def _public_party(party: KhataParty) -> dict:
     }
 
 
-def search_parties(db: Session, q: str | None, page: int, page_size: int) -> dict:
-    stmt = select(KhataParty).where(KhataParty.is_active.is_(True))
+def search_parties(
+    db: Session,
+    q: str | None,
+    page: int,
+    page_size: int,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    sort: str | None = None,
+) -> dict:
+    """List active vyapari with work, received and pending totals. Empty search returns everyone."""
+    totals = select(
+        KhataEntry.party_id,
+        func.coalesce(func.sum(case((KhataEntry.kind == "JOB", KhataEntry.amount), else_=0)), 0).label("work"),
+        func.coalesce(func.sum(case((KhataEntry.kind == "PAYMENT", KhataEntry.amount), else_=0)), 0).label("received"),
+    )
+    if date_from:
+        totals = totals.where(KhataEntry.entry_date >= date_from)
+    if date_to:
+        totals = totals.where(KhataEntry.entry_date <= date_to)
+    totals = totals.group_by(KhataEntry.party_id).subquery()
+    work = func.coalesce(totals.c.work, 0)
+    received = func.coalesce(totals.c.received, 0)
+    outstanding = work - received
+    stmt = (
+        select(KhataParty, work.label("work"), received.label("received"), outstanding.label("outstanding"))
+        .outerjoin(totals, totals.c.party_id == KhataParty.id)
+        .where(KhataParty.is_active.is_(True))
+    )
     if q and q.strip():
         term = q.strip()
         digits = normalize_phone(term)
@@ -38,11 +64,29 @@ def search_parties(db: Session, q: str | None, page: int, page_size: int) -> dic
         if len(digits) >= 3:
             conds.append(func.regexp_replace(KhataParty.phone, r"\D", "", "g").like(f"%{digits}%"))
         stmt = stmt.where(or_(*conds))
-    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
-    rows = db.scalars(stmt.order_by(KhataParty.name).offset((page - 1) * page_size).limit(page_size))
+    order = {
+        "name": KhataParty.name.asc(),
+        "received": received.desc(),
+        "work": work.desc(),
+        "outstanding": outstanding.desc(),
+    }.get((sort or "outstanding").strip().lower(), outstanding.desc())
+    total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
+    rows = db.execute(
+        stmt.order_by(order, KhataParty.name.asc()).offset((page - 1) * page_size).limit(page_size)
+    ).all()
     return {
-        "items": [_public_party(p) for p in rows],
-        "total": int(total or 0), "page": page, "page_size": page_size,
+        "items": [
+            {
+                **_public_party(party),
+                "total_work": str(money(work_amt)),
+                "total_received": str(money(received_amt)),
+                "outstanding": str(money(pending)),
+            }
+            for party, work_amt, received_amt, pending in rows
+        ],
+        "total": int(total or 0),
+        "page": page,
+        "page_size": page_size,
     }
 
 
