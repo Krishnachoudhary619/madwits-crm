@@ -84,6 +84,7 @@ ENQUIRY_STATUSES = (
 ADJUSTMENT_KINDS = ("REFUND", "DUPLICATE_ENTRY")
 TRADER_WORK_STATUSES = ("UNBILLED", "RATE_PENDING", "BILLED")
 KHATA_ENTRY_KINDS = ("JOB", "PAYMENT")
+RATE_BOOKS = ("INHOUSE", "OUTSOURCE")
 
 
 def _in(column: str, values: tuple[str, ...], name: str) -> CheckConstraint:
@@ -511,6 +512,35 @@ class KhataEntry(Base):
     created_by_user_id: Mapped[uuid.UUID] = _fk("users.id")
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
+
+
+class RateBookEntry(Base):
+    """Isolated in-house / outsource price diary. Not a purchase, bill or stock row."""
+
+    __tablename__ = "rate_book_entries"
+    __table_args__ = (
+        _in("book", RATE_BOOKS, "ck_rate_book_entries_book"),
+        Index(
+            "ix_rate_book_entries_book_date",
+            "book",
+            "rate_date",
+            "created_at",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
+    id: Mapped[uuid.UUID] = _pk()
+    book: Mapped[str] = mapped_column(String(16), nullable=False)
+    product: Mapped[str] = mapped_column(String(150), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    supplier: Mapped[str] = mapped_column(String(150), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    purchase_rate: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    selling_rate: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    rate_date: Mapped[date] = mapped_column(Date, nullable=False)
+    created_by_user_id: Mapped[uuid.UUID] = _fk("users.id")
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ActivityLog(Base):

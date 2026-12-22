@@ -360,10 +360,11 @@ This is the fix for error 3.4. Gross collections sum `payments`; net collections
 - `settings` — key/value, editable in the application. Replaces "go and edit the Google Sheet".
 - `khata_parties` — isolated vyapari accounts (`name`, `phone`, `business_name`, `address`, `is_active`). Not `customers`.
 - `khata_entries` — `kind` `JOB` (udhari) or `PAYMENT` (jama), `entry_date`, `name`, `description`, `quantity`, `rate`, `amount`, `mode`. Not bills, production jobs or receipts.
+- `rate_book_entries` — isolated in-house / outsource price diary (`book` `INHOUSE` or `OUTSOURCE`, product, description, supplier, quantity, purchase_rate, selling_rate, rate_date, soft-delete). Not purchases, bills, stock or reports.
 
 ### 17.7 Indexes and constraints
 
-Add indexes on `documents(customer_id)`, `documents(doc_date)`, `documents(status, doc_type)`, `document_items(document_id, position)`, `jobs(production_status)`, `jobs(department_id)`, `jobs(assigned_user_id)`, `jobs(document_id)`, `payments(document_id, paid_at)`, `activity_log(created_at)`, `enquiries(status, follow_up_date)`, `khata_parties(name)`, `khata_parties(phone)`, `khata_entries(party_id, entry_date)`.
+Add indexes on `documents(customer_id)`, `documents(doc_date)`, `documents(status, doc_type)`, `document_items(document_id, position)`, `jobs(production_status)`, `jobs(department_id)`, `jobs(assigned_user_id)`, `jobs(document_id)`, `payments(document_id, paid_at)`, `activity_log(created_at)`, `enquiries(status, follow_up_date)`, `khata_parties(name)`, `khata_parties(phone)`, `khata_entries(party_id, entry_date)`, `rate_book_entries(book, rate_date)` for live rows.
 
 All money stays `NUMERIC`. All phone columns stay text. Business dates are `DATE`; event timestamps are `TIMESTAMPTZ`, with day boundaries resolved in `Asia/Kolkata` in one shared helper. These three rules exist because his version broke all three (errors 3.3 and 3.7).
 

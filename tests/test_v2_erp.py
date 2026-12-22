@@ -269,6 +269,46 @@ def test_payments_list_includes_filtered_total(api_client, owner):
     assert listed["page_size"] >= 1
 
 
+def test_rate_books_are_isolated_from_purchases(api_client, schema_engine, owner):
+    payload = {
+        "book": "OUTSOURCE",
+        "product": "Pamphlet",
+        "description": "A4, 100 GSM, Both Side, GST Included",
+        "supplier": "Gogari",
+        "quantity": "1000",
+        "purchase_rate": "2800",
+        "selling_rate": "5500",
+        "rate_date": "2026-12-09",
+    }
+    saved = api_client.post(f"{V2}/rate-book", headers=owner, json=payload)
+    assert saved.status_code == 201, saved.text
+    rid = saved.json()["id"]
+    listed = api_client.get(f"{V2}/rate-book", headers=owner, params={"book": "OUTSOURCE"}).json()["items"]
+    assert any(row["id"] == rid and row["selling_rate"] == "5500.00" for row in listed)
+    house = api_client.get(f"{V2}/rate-book", headers=owner, params={"book": "INHOUSE"}).json()["items"]
+    assert all(row["id"] != rid for row in house)
+    search = api_client.get(f"{V2}/rate-book", headers=owner, params={"book": "OUTSOURCE", "q": "A4 Gogari"}).json()["items"]
+    assert any(row["id"] == rid for row in search)
+    purchases = api_client.get(f"{V2}/purchases", headers=owner).json()["items"]
+    assert all(row.get("id") != rid for row in purchases)
+    rates = api_client.get(f"{V2}/purchase-rates", headers=owner).json()
+    assert all(row.get("id") != rid for row in rates)
+    patched = api_client.patch(f"{V2}/rate-book/{rid}", headers=owner, json={**payload, "selling_rate": "6000"})
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["selling_rate"] == "6000.00"
+    copy = api_client.post(f"{V2}/rate-book", headers=owner, json={**payload, "selling_rate": "6200"})
+    assert copy.status_code == 201
+    gone = api_client.delete(f"{V2}/rate-book/{rid}", headers=owner)
+    assert gone.status_code == 200
+    after = api_client.get(f"{V2}/rate-book", headers=owner, params={"book": "OUTSOURCE"}).json()["items"]
+    assert all(row["id"] != rid for row in after)
+    assert any(row["selling_rate"] == "6200.00" for row in after)
+    missing = api_client.post(f"{V2}/rate-book", headers=owner, json={**payload, "book": "STORE"})
+    assert missing.status_code == 422
+    _, office = _role(api_client, schema_engine, "OFFICE")
+    assert api_client.get(f"{V2}/rate-book", headers=office, params={"book": "OUTSOURCE"}).status_code == 403
+
+
 def test_dashboard_summary(api_client, owner):
     r = api_client.get(f"{V2}/dashboard/summary", headers=owner)
     assert r.status_code == 200

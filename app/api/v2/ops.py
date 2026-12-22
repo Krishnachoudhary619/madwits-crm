@@ -30,6 +30,7 @@ from app.models.erp import (
     Vendor,
 )
 from app.services.erp import perms
+from app.services.erp import rate_book as rates
 from app.services.erp import reports as rep
 from app.services.erp.common import (
     Invalid,
@@ -330,6 +331,17 @@ class TraderWorkIn(Body):
     department_id: UUID | None = None
 
 
+class RateBookIn(Body):
+    book: str | None = None
+    product: str
+    description: str
+    supplier: str
+    quantity: Decimal
+    purchase_rate: Decimal
+    selling_rate: Decimal
+    rate_date: date | None = None
+
+
 def _range(stmt, col, date_from, date_to):
     if date_from:
         stmt = stmt.where(col >= date_from)
@@ -413,6 +425,31 @@ def add_purchase_rate(body: PurchaseRateIn, db: Session = Depends(get_db),
     log(db, user, "addPurchaseRate", body.material[:80])
     db.commit()
     return {"id": str(r.id)}
+
+
+@router.get("/rate-book")
+def list_rate_book(book: str, q: str | None = None, db: Session = Depends(get_db),
+                   _: User = Depends(perms.require("Purchases"))):
+    return {"items": rates.list_rates(db, book, q)}
+
+
+@router.post("/rate-book", status_code=201)
+def add_rate_book(body: RateBookIn, db: Session = Depends(get_db),
+                  user: User = Depends(perms.require("Purchases"))):
+    return rates.create_rate(db, user, body.data())
+
+
+@router.patch("/rate-book/{rate_id}")
+def patch_rate_book(rate_id: UUID, body: RateBookIn, db: Session = Depends(get_db),
+                    user: User = Depends(perms.require("Purchases"))):
+    return rates.update_rate(db, user, rate_id, body.data())
+
+
+@router.delete("/rate-book/{rate_id}")
+def remove_rate_book(rate_id: UUID, db: Session = Depends(get_db),
+                     user: User = Depends(perms.require("Purchases"))):
+    rates.delete_rate(db, user, rate_id)
+    return {"ok": True}
 
 
 @router.get("/trader-work")

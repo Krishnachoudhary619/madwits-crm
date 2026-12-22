@@ -293,7 +293,7 @@ Backend-and-database first, per `AGENTS.md`. Each phase ends with migrations app
 
 **Phase K — Data migration and parallel run.** Import the live sheet: ~1000 customers, 24 bills with their line JSON, 3 quotations, 38 payment rows (including the 4 negative refund rows, converted to explicit refunds), 35 V7 jobs, 4 cancellations, 1 revision, 271 audit rows. Normalise phones to text, dates to `Asia/Kolkata`, and amounts to decimal. The importer must be **idempotent and re-runnable**, because both systems run in parallel until cutover: every run reconciles bill count, sales total, collections total and outstanding against the sheet and reports any difference. Cutover happens only after a clean reconciliation on a run the owner has reviewed.
 
-**Phase L — Remaining parity modules.** Per C5: expenses, purchases and the supplier amount comparison; traders, trader rates and the unbilled work ledger; credit limits and special rates wired into the billing form; discount approvals enforced in the save path; purchase rates; costing tools. Sequenced last because nothing else depends on them and none of them hold data today.
+**Phase L — Remaining parity modules.** Per C5: expenses, purchases and the supplier amount comparison; traders, trader rates and the unbilled work ledger; credit limits and special rates wired into the billing form; discount approvals enforced in the save path; purchase rates; in-house and outsource rate books on Purchases; costing tools. Sequenced last because nothing else depends on them and none of them hold data today. Rate book rows are a price diary only and must not mix with purchases, bills or reports.
 
 ---
 

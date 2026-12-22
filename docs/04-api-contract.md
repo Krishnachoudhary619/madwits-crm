@@ -281,6 +281,8 @@ A negative payment amount is rejected. Refunds go through `/payment-adjustments`
 
 `expenses`, `purchases`, `purchase-rates`, `trader-work` with standard list and create. `POST /costing/estimate` and `POST /costing/sheet-layout` are stateless calculators.
 
+`GET/POST /rate-book`, `PATCH/DELETE /rate-book/{id}` — isolated in-house and outsource price diary. `GET` requires `book=INHOUSE|OUTSOURCE`. Optional `q` searches product, description, supplier and quantity. Same `Purchases` permission. Rows must not appear on purchases, bills, payments, dashboard or reports. Purchase and selling amounts are totals for the listed quantity.
+
 ### 10.11 Database backups (production host)
 
 Backup records are stored in S3 and on a Docker volume. They are not stored in the CRM PostgreSQL database.
