@@ -200,6 +200,8 @@ def test_khata_is_isolated_from_bills(api_client, schema_engine, owner):
     assert Decimal(after["outstanding"]) == Decimal("1300.00")
     assert Decimal(after["total_received"]) == Decimal("800.00")
     listed = api_client.get(f"{V2}/khata/parties", headers=owner).json()
+    assert Decimal(listed["outstanding_total"]) == Decimal("1300.00")
+    assert Decimal(listed["received_total"]) == Decimal("800.00")
     row = next(item for item in listed["items"] if item["id"] == pid)
     assert Decimal(row["total_work"]) == Decimal("2100.00")
     assert Decimal(row["total_received"]) == Decimal("800.00")

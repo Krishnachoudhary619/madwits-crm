@@ -193,6 +193,17 @@ export default function KhataPage() {
                 </select>
               </Field>
             </div>
+            <div className="mwtiles" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginBottom: 12 }}>
+              <div className="mwtile" style={{ background: "#c84759" }}>
+                <small>Total to collect</small>
+                <b>{matches.data ? rs(matches.data.outstanding_total) : "…"}</b>
+              </div>
+              <div className="mwtile" style={{ background: "#39936b" }}>
+                <small>Total received</small>
+                <b>{matches.data ? rs(matches.data.received_total) : "…"}</b>
+              </div>
+            </div>
+            <p className="muted">Totals above are for every vyapari matching search and dates, not only this page.</p>
             <Msg error={matches.error} />
             <Table
               empty="No vyapari yet. Add one to start a khata."

@@ -70,7 +70,14 @@ def search_parties(
         "work": work.desc(),
         "outstanding": outstanding.desc(),
     }.get((sort or "outstanding").strip().lower(), outstanding.desc())
-    total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
+    filtered = stmt.order_by(None).subquery()
+    total = db.scalar(select(func.count()).select_from(filtered))
+    sum_outstanding, sum_received = db.execute(
+        select(
+            func.coalesce(func.sum(filtered.c.outstanding), 0),
+            func.coalesce(func.sum(filtered.c.received), 0),
+        )
+    ).one()
     rows = db.execute(
         stmt.order_by(order, KhataParty.name.asc()).offset((page - 1) * page_size).limit(page_size)
     ).all()
@@ -87,6 +94,8 @@ def search_parties(
         "total": int(total or 0),
         "page": page,
         "page_size": page_size,
+        "outstanding_total": str(money(sum_outstanding)),
+        "received_total": str(money(sum_received)),
     }
 
 

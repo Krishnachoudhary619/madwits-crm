@@ -303,7 +303,7 @@ Large vyapari accounts live only in this book. `khata_parties` and `khata_entrie
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| `GET` | `/khata/parties?q=&date_from=&date_to=&sort=` — list active vyapari with `total_work`, `total_received`, `outstanding`; `q` optional; `sort` is `outstanding` (default), `name`, `received` or `work` | `Customer Search` / `Sales Register` / `Payments` |
+| `GET` | `/khata/parties?q=&date_from=&date_to=&sort=` — list active vyapari with `total_work`, `total_received`, `outstanding`; also `outstanding_total` and `received_total` for the full filtered set (all pages); `q` optional; `sort` is `outstanding` (default), `name`, `received` or `work` | `Customer Search` / `Sales Register` / `Payments` |
 | `POST` | `/khata/parties` — create a vyapari; same name and 10-digit mobile rules as customers | `Customer Search` / `New Bill` |
 | `PATCH` | `/khata/parties/{id}` — name, phone, address, business_name | `Customer Search` / `Sales Register` / `Payments` |
 | `GET` | `/khata/parties/{id}?date_from&date_to` — opening, period work/received, closing, running-balance rows | same as search |
