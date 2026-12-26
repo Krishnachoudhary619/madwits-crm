@@ -7,7 +7,7 @@
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test src/lib/money.test.ts src/lib/billPdf.test.ts src/lib/rateBook.test.ts src/features/dashboard/classify.test.ts"
+    "test": "node --experimental-strip-types --test src/lib/money.test.ts src/lib/billPdf.test.ts src/lib/rateBook.test.ts src/lib/routeId.test.ts src/features/dashboard/classify.test.ts"
   },
   "dependencies": {
     "@sentry/nextjs": "^11.28.0",

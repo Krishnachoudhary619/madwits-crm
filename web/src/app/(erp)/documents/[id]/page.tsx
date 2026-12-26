@@ -1,5 +1,6 @@
 "use client";
 
+import { routeId } from "@/lib/routeId";
 import Link from "next/link";
 import { use, useState } from "react";
 import { customerEditHref } from "@/components/erp/CustomerEdit";
@@ -16,7 +17,7 @@ const CANCEL_TYPES: [string, string][] = [
 ];
 
 export default function DocumentPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+  const id = routeId(use(params).id);
   const me = useMe();
   const { data: doc, error, reload } = useLoad(() => get<Doc>(`/documents/${id}`), [id]);
   const [modal, setModal] = useState<"" | "pay" | "cancel" | "convert" | "revise">("");

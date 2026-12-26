@@ -1,5 +1,6 @@
 "use client";
 
+import { routeId } from "@/lib/routeId";
 import { useSearchParams } from "next/navigation";
 import { Suspense, use, useState } from "react";
 import { copyDocumentShareText } from "@/lib/documentShare";
@@ -213,6 +214,6 @@ function Print({ id }: { id: string }) {
 }
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+  const id = routeId(use(params).id);
   return <Suspense><Print id={id} /></Suspense>;
 }

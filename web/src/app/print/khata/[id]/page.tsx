@@ -1,5 +1,6 @@
 "use client";
 
+import { routeId } from "@/lib/routeId";
 import { useSearchParams } from "next/navigation";
 import { Suspense, use, useState } from "react";
 import { sharePrintRoot } from "@/lib/documentShare";
@@ -160,6 +161,6 @@ function PrintKhata({ id }: { id: string }) {
 }
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+  const id = routeId(use(params).id);
   return <Suspense><PrintKhata id={id} /></Suspense>;
 }
