@@ -1,16 +1,71 @@
-"""Read backup metadata from the local volume and/or S3. Never uses the CRM database."""
+"""Scheduled backup metadata and on-demand PostgreSQL exports."""
 from __future__ import annotations
 
 import json
 import logging
+import os
+import subprocess
+import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
+from threading import Lock
+from typing import BinaryIO
 from zoneinfo import ZoneInfo
 
+from psycopg.conninfo import conninfo_to_dict
+from sqlalchemy.engine import URL
+
 from app.core.config import Settings, get_settings
-from app.services.erp.common import Forbidden, Invalid, NotFound
+from app.services.erp.common import Conflict, ErpError, Forbidden, Invalid, NotFound
 
 log = logging.getLogger(__name__)
+_export_lock = Lock()
+
+
+class BackupUnavailable(ErpError):
+    status_code = 503
+
+
+def create_local_backup(database: URL) -> BinaryIO:
+    """Create and validate a private archive before sending any bytes to the browser."""
+    if not _export_lock.acquire(blocking=False):
+        raise Conflict("A database backup is already being prepared. Try again shortly.")
+    archive = None
+    try:
+        # pg_restore reads the file descriptor directly, so seeks must reach the OS.
+        archive = tempfile.TemporaryFile(buffering=0)
+        connection = database.set(drivername="postgresql").render_as_string(hide_password=False)
+        params = conninfo_to_dict(connection)
+        env = {"PATH": os.environ["PATH"], "PGDATABASE": params.pop("dbname")}
+        env.update({f"PG{key.upper()}": value for key, value in params.items()})
+        subprocess.run(
+            ["pg_dump", "--format=custom", "--no-password", "--lock-wait-timeout=5s"],
+            env=env,
+            stdout=archive,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=75,
+        )
+        archive.seek(0)
+        if archive.read(5) != b"PGDMP":
+            raise BackupUnavailable("The database backup could not be verified. Please try again.")
+        archive.seek(0)
+        subprocess.run(
+            ["pg_restore", "--file=/dev/null"],
+            stdin=archive,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=30,
+        )
+        archive.seek(0)
+        return archive
+    except (OSError, subprocess.SubprocessError, BackupUnavailable) as exc:
+        if archive is not None:
+            archive.close()
+        log.warning("Local database backup failed (%s)", type(exc).__name__)
+        raise BackupUnavailable("The database backup could not be created. Please try again.") from None
+    finally:
+        _export_lock.release()
 
 PUBLIC_FIELDS = (
     "id",

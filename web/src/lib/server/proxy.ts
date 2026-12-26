@@ -39,6 +39,14 @@ export async function proxyToBackend(
   const out = new Headers();
   const ct = upstream.headers.get("content-type");
   if (ct) out.set("content-type", ct);
+  const attachment = upstream.headers.get("content-disposition");
+  if (attachment) {
+    out.set("content-disposition", attachment);
+    out.set("cache-control", "private, no-store");
+    out.set("x-content-type-options", "nosniff");
+    const size = upstream.headers.get("content-length");
+    if (size && !upstream.headers.has("content-encoding")) out.set("content-length", size);
+  }
   const response = new NextResponse(upstream.body, { status: upstream.status, headers: out });
   if (upstream.status === 401) {
     response.cookies.set(TOKEN_COOKIE, "", {

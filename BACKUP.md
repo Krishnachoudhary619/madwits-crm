@@ -29,6 +29,12 @@ Temporary dump files are deleted after a successful (or failed) run.
 
 ## Commands
 
+From **Backups → Create and download backup**, an owner can save a fresh PostgreSQL
+custom-format dump to their device. The API validates the archive with `pg_restore`
+before serving it and records the request in the activity log. The file contains
+customer, financial and account data. Store it on an encrypted device. The local
+copy is independent of the scheduled S3 history and its retention policy.
+
 ```bash
 ./scripts/backup-now.sh
 docker compose -f docker-compose.prod.yml --env-file .env.production logs -f backup

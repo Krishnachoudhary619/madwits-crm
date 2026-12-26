@@ -292,10 +292,12 @@ Backup records are stored in S3 and on a Docker volume. They are not stored in t
 | `GET` | `/backups` — summary tiles plus paginated history | `OWNER` only |
 | `GET` | `/backups/{id}` — one record including error text | `OWNER` only |
 | `GET` | `/backups/{id}/download` — short-lived S3 pre-signed URL | `OWNER` only |
+| `POST` | `/backups/local` — fresh PostgreSQL custom-format attachment, audited as `downloadBackup` | Owner access, including legacy `ADMIN` |
 | `GET` | `/api/v2/backup-status/public` — public summary, no S3 keys or credentials | `X-Backup-Status-Token` |
 | `GET`/`POST` | `/backup-status` — HTML status page | backup status token cookie |
 
 Download never returns a permanent S3 URL or AWS credentials. The HTML page is `noindex` and rate-limited.
+The local export uses the active API database and requires PostgreSQL client tools. It returns 409 for an overlapping export and 503 if creation or verification fails. It does not add a scheduled S3 history entry.
 
 ### 10.12 Vyapari khata (isolated trade book)
 

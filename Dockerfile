@@ -1,3 +1,4 @@
+FROM postgres:16-bookworm AS backup_tools
 FROM python:3.12-slim AS runtime
 
 WORKDIR /app
@@ -6,9 +7,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
+    && apt-get install -y --no-install-recommends curl libpq5 liblz4-1 libzstd1 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 --shell /usr/sbin/nologin appuser
+
+COPY --from=backup_tools /usr/lib/postgresql/16/bin/pg_dump /usr/lib/postgresql/16/bin/pg_restore /usr/local/bin/
+RUN pg_dump --version && pg_restore --version
 
 COPY pyproject.toml README.md ./
 COPY app ./app

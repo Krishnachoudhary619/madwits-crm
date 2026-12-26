@@ -1,13 +1,18 @@
 import json
+import os
+import subprocess
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
-from sqlalchemy.engine import Engine
+from sqlalchemy import text
+from sqlalchemy.engine import Engine, URL
 
 from app.core.config import get_settings
+from app.services.erp import backups
 from app.services.erp.backups import next_scheduled, public_summary, summary
 from tests.auth_support import login_header, seed_user
 
@@ -94,12 +99,78 @@ def test_staff_cannot_list_or_download_backups(tmp_path, monkeypatch, api_client
     headers = login_header(api_client, user.username, pw)
     assert api_client.get(f"{V2}/backups", headers=headers).status_code == 403
     assert api_client.get(f"{V2}/backups/{backup_id}/download", headers=headers).status_code == 403
+    assert api_client.post(f"{V2}/backups/local", headers=headers).status_code == 403
     get_settings.cache_clear()
 
 
 def test_anonymous_cannot_download(api_client: TestClient):
     r = api_client.get(f"{V2}/backups/{uuid4()}/download")
     assert r.status_code == 401
+    assert api_client.post(f"{V2}/backups/local").status_code == 401
+
+
+def test_local_backup_download_and_audit(monkeypatch, api_client, schema_engine):
+    user, password = seed_user(schema_engine, role="OWNER")
+    headers = login_header(api_client, user.username, password)
+    archive = tempfile.TemporaryFile()
+    data = b"PGDMP" + b"x" * 100000
+    archive.write(data)
+    archive.seek(0)
+    monkeypatch.setattr(backups, "create_local_backup", lambda database: archive)
+    response = api_client.post(f"{V2}/backups/local", headers=headers)
+    assert response.status_code == 200
+    assert response.content == data
+    assert archive.closed
+    assert response.headers["content-type"] == "application/octet-stream"
+    assert response.headers["content-length"] == str(len(data))
+    assert "no-store" in response.headers["cache-control"]
+    assert response.headers["content-disposition"].endswith('.dump"')
+    with schema_engine.connect() as conn:
+        detail = conn.execute(
+            text("SELECT detail FROM activity_log WHERE user_id = :id AND action = 'downloadBackup'"),
+            {"id": user.id},
+        ).scalar_one()
+    assert detail == {"source": "local", "size_bytes": len(data)}
+
+
+def test_failed_backup_hides_database_details(monkeypatch, api_client, schema_engine):
+    user, password = seed_user(schema_engine, role="OWNER")
+    headers = login_header(api_client, user.username, password)
+
+    def fail(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, "pg_dump", stderr="private connection details")
+
+    monkeypatch.setattr(backups.subprocess, "run", fail)
+    response = api_client.post(f"{V2}/backups/local", headers=headers)
+    assert response.status_code == 503
+    assert "private connection details" not in response.text
+    assert "content-disposition" not in response.headers
+
+
+def test_local_backup_rewinds_archive_for_verification(monkeypatch):
+    data = b"PGDMP" + b"x" * 8192
+    database = URL.create("postgresql+psycopg", username="test", password="test-password", database="test")
+
+    def run(command, **kwargs):
+        if command[0] == "pg_dump":
+            assert "test-password" not in str(command)
+            assert kwargs["env"]["PGDATABASE"] == "test"
+            os.write(kwargs["stdout"].fileno(), data)
+        else:
+            assert command[0] == "pg_restore"
+            assert os.read(kwargs["stdin"].fileno(), len(data)) == data
+
+    monkeypatch.setattr(backups.subprocess, "run", run)
+    with backups.create_local_backup(database) as archive:
+        assert archive.read() == data
+
+
+def test_local_backup_rejects_concurrent_request(api_client, schema_engine):
+    user, password = seed_user(schema_engine, role="OWNER")
+    headers = login_header(api_client, user.username, password)
+    with backups._export_lock:
+        response = api_client.post(f"{V2}/backups/local", headers=headers)
+    assert response.status_code == 409
 
 
 def test_backup_status_token_gate(tmp_path, monkeypatch, client: TestClient):

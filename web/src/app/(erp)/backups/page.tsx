@@ -58,7 +58,41 @@ export default function BackupsPage() {
   const [page, setPage] = useState(1);
   const [msg, setMsg] = useState({ error: "", ok: "" });
   const [detail, setDetail] = useState<BackupRow | null>(null);
+  const [creating, setCreating] = useState(false);
   const dash = useLoad(() => get<Dashboard>("/backups", { page, page_size: 20 }), [page]);
+
+  async function createBackup() {
+    setCreating(true);
+    setMsg({ error: "", ok: "" });
+    try {
+      const response = await fetch("/crm/api/v2/backups/local", {
+        method: "POST",
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error?.message ?? "Backup failed. Please try again.");
+      }
+      const filename = response.headers.get("content-disposition")
+        ?.match(/filename="(crm_backup_[\d_-]+\.dump)"/)?.[1];
+      const file = await response.blob();
+      const size = response.headers.get("content-length");
+      if (!filename || (size && file.size !== Number(size)) || await file.slice(0, 5).text() !== "PGDMP") {
+        throw new Error("The backup was incomplete. Please try again.");
+      }
+      const url = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setMsg({ error: "", ok: `Download started for ${filename} (${fmtSize(file.size)}). Check your Downloads folder.` });
+    } catch (e) {
+      setMsg({ error: errorMessage(e), ok: "" });
+    } finally {
+      setCreating(false);
+    }
+  }
 
   async function refresh() {
     setMsg({ error: "", ok: "" });
@@ -97,10 +131,16 @@ export default function BackupsPage() {
       <section>
         <div className="row">
           <h2 style={{ margin: 0 }}>Backup Management</h2>
-          <button className="secondary small" type="button" onClick={() => void refresh()} style={{ marginLeft: "auto" }}>
+          <button type="button" disabled={creating} onClick={() => void createBackup()} style={{ marginLeft: "auto" }}>
+            {creating ? "Preparing backup…" : "Create and download backup"}
+          </button>
+          <button className="secondary small" type="button" onClick={() => void refresh()}>
             Refresh status
           </button>
         </div>
+        <p className="muted">
+          Save a fresh copy of the entire database to this device. Keep the file private.
+        </p>
         <p className="muted">
           Daily custom-format dumps to private S3. Schedule {d.schedule} {d.timezone}. Retention {d.retention_days} days.
           {!d.configured ? " Backup storage is not configured on this host." : ""}
