@@ -94,6 +94,7 @@ services:
       - "443:443"
     volumes:
       - ./certs:/etc/nginx/certs:ro
+      - /var/lib/madwits-acme:/var/www/acme:ro
 
   backup:
     build: ./infra/backup

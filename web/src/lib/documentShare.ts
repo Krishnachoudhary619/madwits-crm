@@ -1,7 +1,8 @@
 import { get, waLink } from "@/lib/erp";
 
 function openPrintTab(url: string): void {
-  const tab = window.open(url, "_blank");
+  const appUrl = url.startsWith("/") ? "/crm" + url : url;
+  const tab = window.open(appUrl, "_blank");
   if (!tab) {
     throw new Error("Pop-up blocked. Allow pop-ups for this site, or use Print and Share on WhatsApp on that page.");
   }

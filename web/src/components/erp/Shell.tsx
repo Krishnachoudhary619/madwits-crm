@@ -44,7 +44,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [router]);
 
   async function logout() {
-    await fetch("/api/session/logout", { method: "POST" });
+    await fetch("/crm/api/session/logout", { method: "POST" });
     router.replace("/login");
   }
 
@@ -52,7 +52,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <MeContext.Provider value={me}>
       <header>
-        <span className="logo-plate sm"><img src="/new-madwits-logo.png" alt="MadWits" /></span>
+        <span className="logo-plate sm"><img src="/crm/new-madwits-logo.png" alt="MadWits" /></span>
         <b>MadWits ERP</b>
         <span style={{ marginLeft: "auto" }}>
           {me.display_name} · {me.role.charAt(0) + me.role.slice(1).toLowerCase()}

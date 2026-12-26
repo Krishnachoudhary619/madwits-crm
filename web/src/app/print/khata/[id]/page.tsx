@@ -45,7 +45,7 @@ function Sheet({ khata, settings, rows, last }: {
   const period = `${khata.date_from ? dmy(khata.date_from) : "Beginning"} to ${khata.date_to ? dmy(khata.date_to) : "Latest"}`;
   return (
     <article className="sheet">
-      <div className="logo-plate"><img className="logo" src="/new-madwits-logo.png" alt="" /></div>
+      <div className="logo-plate"><img className="logo" src="/crm/new-madwits-logo.png" alt="" /></div>
       <div className="heading"><i className="yellow" />ACCOUNT STATEMENT<i className="yellow" /></div>
       <div className="meta">
         <div>

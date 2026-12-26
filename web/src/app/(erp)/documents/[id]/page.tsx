@@ -164,7 +164,7 @@ export default function DocumentPage({ params }: { params: Promise<{ id: string 
             try {
               const b = await post<{ id: string }>(`/documents/${id}/convert`, {
                 delivery_date: form.delivery_date ?? todayISO(), advance: form.advance ?? "0", advance_mode: form.mode });
-              window.location.href = `/documents/${b.id}`;
+              window.location.href = "/crm/documents/" + b.id;
             } catch (e) { setMsg({ error: errorMessage(e), ok: "" }); }
           }}>Create bill</button>
         </Modal>

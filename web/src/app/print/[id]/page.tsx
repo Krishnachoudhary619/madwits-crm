@@ -45,7 +45,7 @@ function Sheet({ doc, rows, start, settings, letter, last, page, pages }: {
   const terms = (q ? settings.QuoteTerms : settings.BillTerms || "").split(/\n|\|/).filter(Boolean);
   return (
     <article className={`sheet${letter ? " letter" : ""}`}>
-      <div className="logo-plate"><img className="logo" src="/new-madwits-logo.png" alt="" /></div>
+      <div className="logo-plate"><img className="logo" src="/crm/new-madwits-logo.png" alt="" /></div>
       <div className="heading"><i className="yellow" />{q ? "QUOTATION" : "INVOICE"}<i className="yellow" /></div>
       <div className="meta">
         <div><b>{q ? "Quotation to:" : "Invoice to:"}</b><br />{doc.customer_name}<br />{doc.customer_address}<br />{doc.customer_phone}</div>

@@ -92,7 +92,7 @@ function ReceiptSheet({ receipt, settings, rows, start, last }: {
 }) {
   return (
     <article className="sheet">
-      <div className="logo-plate"><img className="logo" src="/new-madwits-logo.png" alt="" /></div>
+      <div className="logo-plate"><img className="logo" src="/crm/new-madwits-logo.png" alt="" /></div>
       <div className="heading"><i className="yellow" />PAYMENT RECEIPT<i className="yellow" /></div>
       <div className="meta">
         <div>

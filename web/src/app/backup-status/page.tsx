@@ -28,7 +28,7 @@ export default function BackupStatusPage() {
 
   async function load(value: string) {
     setError("");
-    const res = await fetch("/api/v2/backup-status/public", {
+    const res = await fetch("/crm/api/v2/backup-status/public", {
       headers: { "x-backup-status-token": value },
       cache: "no-store",
     });

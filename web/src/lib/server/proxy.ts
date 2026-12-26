@@ -45,7 +45,7 @@ export async function proxyToBackend(
       httpOnly: true,
       sameSite: "lax",
       secure: cookieSecure(),
-      path: "/",
+      path: "/crm",
       maxAge: 0,
     });
   }

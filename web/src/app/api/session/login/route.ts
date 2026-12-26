@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     httpOnly: true,
     sameSite: "lax",
     secure: cookieSecure(),
-    path: "/",
+    path: "/crm",
     maxAge: TOKEN_MAX_AGE,
   });
   return new NextResponse(meText, {

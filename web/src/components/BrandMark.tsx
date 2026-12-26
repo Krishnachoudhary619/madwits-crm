@@ -9,6 +9,6 @@ export function BrandMark({ compact = false, large = false }: Props) {
   return (
     // Served from /public; skip next/image so the PNG is not rewritten by the optimizer.
     // eslint-disable-next-line @next/next/no-img-element
-    <img src="/new-madwits-logo.png" alt="MadWits" className={size} />
+    <img src="/crm/new-madwits-logo.png" alt="MadWits" className={size} />
   );
 }

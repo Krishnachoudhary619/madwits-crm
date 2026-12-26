@@ -98,7 +98,7 @@ i=0
 ready=0
 while [ "$i" -lt 45 ]; do
   if compose exec -T api curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1 \
-    && compose exec -T web wget -qO- http://127.0.0.1:3000/api/health >/dev/null 2>&1 \
+    && compose exec -T web wget -qO- http://127.0.0.1:3000/crm/api/health >/dev/null 2>&1 \
     && compose exec -T nginx wget -qO- http://127.0.0.1/nginx-health >/dev/null 2>&1; then
     ready=1
     break

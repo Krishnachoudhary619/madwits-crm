@@ -34,7 +34,7 @@ function LoginForm() {
       <header>MadWits ERP</header>
       <main>
         <section style={{ maxWidth: 420, margin: "40px auto" }}>
-          <div className="logo-plate"><img src="/new-madwits-logo.png" alt="MadWits" className="logo" /></div>
+          <div className="logo-plate"><img src="/crm/new-madwits-logo.png" alt="MadWits" className="logo" /></div>
           <h2>Staff login</h2>
           <form onSubmit={onSubmit}>
             <label>Username</label>

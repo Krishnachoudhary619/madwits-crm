@@ -5,7 +5,8 @@ type Options = RequestInit & { skipAuthRedirect?: boolean };
 
 export async function api<T>(path: string, init: Options = {}): Promise<T> {
   const { skipAuthRedirect, ...rest } = init;
-  const url = path.startsWith("/api/") ? path : `/api/v1${path}`;
+  const apiPath = path.startsWith("/api/") ? path : "/api/v1" + path;
+  const url = "/crm" + apiPath;
   const res = await fetch(url, {
     ...rest,
     credentials: "include",
@@ -35,8 +36,8 @@ export async function api<T>(path: string, init: Options = {}): Promise<T> {
     const code = body?.error?.code ?? "HTTP_ERROR";
     const message = body?.error?.message ?? "Request failed.";
     if (res.status === 401 && !skipAuthRedirect && typeof window !== "undefined") {
-      if (!window.location.pathname.startsWith("/login")) {
-        window.location.href = "/login";
+      if (!window.location.pathname.startsWith("/crm/login")) {
+        window.location.href = "/crm/login";
       }
     }
     throw new ApiError(res.status, code, message, body?.error?.details ?? []);

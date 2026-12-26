@@ -11,7 +11,7 @@ export default function ChangePassword() {
     if (f.new_password !== f.confirm) return setMsg({ error: "New passwords do not match.", ok: "" });
     try {
       await post("/me/change-password", { current_password: f.current_password, new_password: f.new_password });
-      window.location.href = "/login";
+      window.location.href = "/crm/login";
     } catch (e) {
       setMsg({ error: errorMessage(e), ok: "" });
     }
